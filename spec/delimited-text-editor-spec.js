@@ -3,6 +3,8 @@ const os = require("os");
 const path = require("path");
 const DelimitedTextEditor = require("../lib/csv-editor");
 
+const windows1252File = Buffer.from("name;value\r\ncoffee;\x80", "latin1");
+
 function pollUntil(condition, timeoutMs = 15000) {
   const start = performance.now();
   return new Promise((resolve, reject) => {
@@ -19,6 +21,9 @@ function pollUntil(condition, timeoutMs = 15000) {
 describe("delimited text pane item", () => {
   let directory, filePath, mainModule, workspaceElement;
   let previewReads, fileReadClosures;
+  const invalidEncoding = jasmine.objectContaining({
+    code: "DELIMITED_INVALID_ENCODING",
+  });
 
   beforeEach(async () => {
     directory = fs.realpathSync(
@@ -81,6 +86,15 @@ describe("delimited text pane item", () => {
     const item = await lumine.workspace.open(filePath);
     await pollUntil(() => item.editor != null, 30000);
     return item;
+  }
+
+  async function selectWindows1252(form) {
+    await form.encodingSelect.open();
+    const option = Array.from(
+      form.encodingSelect.popup.element.querySelectorAll(".select-box-option"),
+    ).find((entry) => entry.textContent === "Western (Windows 1252)");
+    option.click();
+    expect(form.encodingSelect.value).toBe("windows1252");
   }
 
   it("publishes live table dimensions and detected source metadata", async () => {
@@ -187,6 +201,52 @@ describe("delimited text pane item", () => {
       element.querySelector("table-editor-form").openTextEditorButton,
     ).toBeUndefined();
     expect(element.querySelector(".table-editor-remember-choice")).toBeNull();
+  });
+
+  it("requires a successful encoding preview before opening Windows-1252 bytes", async () => {
+    fs.writeFileSync(filePath, windows1252File);
+    lumine.config.set("table-editor.showPreview", true);
+    lumine.config.set("table-editor.delimitedText.encoding", "auto");
+
+    const item = await lumine.workspace.open(filePath);
+    const element = lumine.views.getView(item);
+    const alertSelector = "table-editor-preview .alert-danger";
+    await pollUntil(() => element.querySelector(alertSelector) != null);
+    const form = element.querySelector("table-editor-form");
+    expect(form.openTableEditorButton.disabled).toBe(true);
+    expect(element.querySelector(alertSelector).textContent).toMatch(/UTF-8/i);
+    expect(form.messagesContainer.textContent).toMatch(/choose.+encoding/i);
+    expect(item.document.table).toBeUndefined();
+
+    await selectWindows1252(form);
+    await pollUntil(() => !form.openTableEditorButton.disabled);
+    expect(form.preview.querySelector("tbody tr").textContent).toContain("€");
+    form.openTableEditorButton.click();
+    await pollUntil(() => item.editor != null);
+    expect(item.editor.getRows()).toEqual([["coffee", "€"]]);
+
+    await item.save();
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+
+    const tableElement = element.querySelector("table-editor");
+    const warning = spyOn(lumine.notifications, "addWarning");
+    item.editor.setValueAtPosition([0, 1], "😀");
+    await expectAsync(
+      lumine.commands.dispatch(tableElement, "core:save"),
+    ).toBeRejectedWith(invalidEncoding);
+    expect(warning.calls.count()).toBe(1);
+    const [title, { detail }] = warning.calls.mostRecent().args;
+    expect(title).toBe("Unable to save table");
+    expect(detail).toContain("Windows 1252");
+    expect(item.isModified()).toBe(true);
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+
+    item.editor.setValueAtPosition([0, 1], "€ 2");
+    await lumine.commands.dispatch(tableElement, "core:save");
+    expect(item.isModified()).toBe(false);
+    expect(fs.readFileSync(filePath)).toEqual(
+      Buffer.from("name;value\r\ncoffee;\x80 2", "latin1"),
+    );
   });
 
   it("restores customized sparse layouts and reads legacy array layouts", async () => {
@@ -400,6 +460,47 @@ describe("delimited text pane item", () => {
     fs.writeFileSync(filePath, "name;value\r\noutside;7");
     await pollUntil(() => item.editor.getRows()[0][0] === "outside");
     expect(item.getFileState()).toBe("unmodified");
+  });
+
+  it("blocks saves after the watcher encounters bytes that cannot be decoded", async () => {
+    jasmine.useRealClock();
+    const item = await openTable();
+    const table = item.document.table;
+    await item.document.watcher.ready;
+    const element = lumine.views.getView(item);
+    const alertSelector = "table-editor-form .alert-danger";
+
+    fs.writeFileSync(filePath, windows1252File);
+    await pollUntil(() => element.querySelector(alertSelector) != null);
+    const form = element.querySelector("table-editor-form");
+    expect(form.messagesContainer.textContent).toMatch(/UTF-8/i);
+    expect(item.document.table).toBe(table);
+    expect(table.getRows()).toEqual([
+      ["alpha", "1"],
+      ["beta", "2"],
+    ]);
+
+    const copyPath = path.join(directory, "copy.csv");
+    const copyBytes = Buffer.from("existing destination\n");
+    fs.writeFileSync(copyPath, copyBytes);
+    await expectAsync(item.save()).toBeRejectedWith(invalidEncoding);
+    await expectAsync(item.saveAs(copyPath)).toBeRejectedWith(invalidEncoding);
+    expect(item.getPath()).toBe(filePath);
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    expect(fs.readFileSync(copyPath)).toEqual(copyBytes);
+    expect(fs.readdirSync(directory).sort()).toEqual([
+      "copy.csv",
+      "sample.csv",
+    ]);
+    expect(item.serialize().encodingReadError).toMatch(/UTF-8/i);
+
+    await selectWindows1252(form);
+    await pollUntil(() => !form.openTableEditorButton.disabled);
+    form.openTableEditorButton.click();
+    await pollUntil(() => item.editor?.getRows()[0][0] === "coffee");
+    expect(item.editor.getRows()).toEqual([["coffee", "€"]]);
+    await item.save();
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
   });
 
   it("serializes dirty data with namespaced versioned state", async () => {
