@@ -241,6 +241,14 @@ describe("delimited text pane item", () => {
     expect(item.isModified()).toBe(true);
     expect(fs.readFileSync(filePath)).toEqual(windows1252File);
 
+    const copyPath = path.join(directory, "copy.csv");
+    const existingCopy = Buffer.from("keep this destination\n");
+    fs.writeFileSync(copyPath, existingCopy);
+    await expectAsync(item.saveAs(copyPath)).toBeRejectedWith(invalidEncoding);
+    expect(item.getPath()).toBe(filePath);
+    expect(item.isModified()).toBe(true);
+    expect(fs.readFileSync(copyPath)).toEqual(existingCopy);
+
     item.editor.setValueAtPosition([0, 1], "€ 2");
     await lumine.commands.dispatch(tableElement, "core:save");
     expect(item.isModified()).toBe(false);
@@ -462,7 +470,7 @@ describe("delimited text pane item", () => {
     expect(item.getFileState()).toBe("unmodified");
   });
 
-  it("blocks saves after the watcher encounters bytes that cannot be decoded", async () => {
+  it("protects an undecodable source while saving the validated table to a new path", async () => {
     jasmine.useRealClock();
     const item = await openTable();
     const table = item.document.table;
@@ -479,28 +487,106 @@ describe("delimited text pane item", () => {
       ["alpha", "1"],
       ["beta", "2"],
     ]);
+    expect(item.serialize().encodingReadError).toMatch(/UTF-8/i);
 
-    const copyPath = path.join(directory, "copy.csv");
-    const copyBytes = Buffer.from("existing destination\n");
-    fs.writeFileSync(copyPath, copyBytes);
+    item.editor.setValueAtPosition([0, 1], "edited ✓");
+    expect(item.isModified()).toBe(true);
     await expectAsync(item.save()).toBeRejectedWith(invalidEncoding);
-    await expectAsync(item.saveAs(copyPath)).toBeRejectedWith(invalidEncoding);
+    const sourceAlias = `${directory}${path.sep}.${path.sep}sample.csv`;
+    await expectAsync(item.saveAs(sourceAlias)).toBeRejectedWith(
+      invalidEncoding,
+    );
+    const sourceHardLink = path.join(directory, "source-alias.csv");
+    fs.linkSync(filePath, sourceHardLink);
+    try {
+      await expectAsync(item.saveAs(sourceHardLink)).toBeRejectedWith(
+        invalidEncoding,
+      );
+      expect(fs.readFileSync(sourceHardLink)).toEqual(windows1252File);
+    } finally {
+      fs.unlinkSync(sourceHardLink);
+    }
     expect(item.getPath()).toBe(filePath);
     expect(fs.readFileSync(filePath)).toEqual(windows1252File);
-    expect(fs.readFileSync(copyPath)).toEqual(copyBytes);
+
+    const copyPath = path.join(directory, "copy.csv");
+    const copyText = "name;value\r\nalpha;edited ✓\r\nbeta;2";
+    fs.writeFileSync(copyPath, "existing distinct destination\n");
+    const pane = lumine.workspace.paneForItem(item);
+    spyOn(pane.getContainer().getWindow(), "showSaveDialog").and.resolveTo({
+      filePath: copyPath,
+    });
+    await lumine.commands.dispatch(form, "core:save-as");
+    expect(item.getPath()).toBe(copyPath);
+    expect(element.querySelector("table-editor")).not.toBeNull();
+    expect(element.querySelector("table-editor-form")).toBeNull();
+    expect(item.document.table).toBe(table);
+    expect(item.isModified()).toBe(false);
+    expect(item.serialize().encodingReadError).toBeUndefined();
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    expect(fs.readFileSync(copyPath, "utf8")).toBe(copyText);
     expect(fs.readdirSync(directory).sort()).toEqual([
       "copy.csv",
       "sample.csv",
     ]);
-    expect(item.serialize().encodingReadError).toMatch(/UTF-8/i);
 
-    await selectWindows1252(form);
-    await pollUntil(() => !form.openTableEditorButton.disabled);
-    form.openTableEditorButton.click();
-    await pollUntil(() => item.editor?.getRows()[0][0] === "coffee");
-    expect(item.editor.getRows()).toEqual([["coffee", "€"]]);
-    await item.save();
+    const source = await lumine.workspace.open(filePath);
+    expect(source).not.toBe(item);
+    const sourceElement = lumine.views.getView(source);
+    await pollUntil(() => sourceElement.querySelector(alertSelector) != null);
+    const sourceForm = sourceElement.querySelector("table-editor-form");
+    await selectWindows1252(sourceForm);
+    await pollUntil(() => !sourceForm.openTableEditorButton.disabled);
+    sourceForm.openTableEditorButton.click();
+    await pollUntil(() => source.editor != null);
+    expect(source.editor.getRows()).toEqual([["coffee", "€"]]);
+    await source.save();
     expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    expect(fs.readFileSync(copyPath, "utf8")).toBe(copyText);
+  });
+
+  it("preserves pending edits across a failed encoding check and session restore", async () => {
+    jasmine.useRealClock();
+    const item = await openTable();
+    await item.document.watcher.ready;
+    item.editor.setValueAtPosition([1, 1], "edited before the disk change");
+
+    fs.writeFileSync(filePath, windows1252File);
+    await pollUntil(() => item.getFileState() === "conflicted");
+    await expectAsync(item.save()).toBeRejectedWith(invalidEncoding);
+    expect(item.isModified()).toBe(true);
+    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+
+    const state = item.serialize();
+    expect(state.metadata.encodingValidated).toBe(true);
+    expect(state.encodingReadError).toMatch(/UTF-8/i);
+    const documents = mainModule.serializeSessionState();
+    const pane = lumine.workspace.paneForItem(item);
+    pane.removeItem(item, false);
+    item.destroy();
+
+    const newSource = "name;value\r\nexternal;valid UTF-8";
+    fs.writeFileSync(filePath, newSource);
+    const copyPath = path.join(directory, "copy.csv");
+    mainModule.restoreSessionState(documents);
+    const restored = mainModule.deserializeDelimitedTextEditor(state);
+    try {
+      expect(restored.openingPromise).toBeFalsy();
+      expect(restored.isModified()).toBe(true);
+      expect(restored.document.table.getRows()).toEqual([
+        ["alpha", "1"],
+        ["beta", "edited before the disk change"],
+      ]);
+      await expectAsync(restored.save()).toBeRejectedWith(invalidEncoding);
+      await restored.saveAs(copyPath);
+      expect(restored.editor).toBeDefined();
+      expect(fs.readFileSync(copyPath, "utf8")).toBe(
+        "name;value\r\nalpha;1\r\nbeta;edited before the disk change",
+      );
+      expect(fs.readFileSync(filePath, "utf8")).toBe(newSource);
+    } finally {
+      restored.destroy();
+    }
   });
 
   it("serializes dirty data with namespaced versioned state", async () => {
@@ -524,6 +610,42 @@ describe("delimited text pane item", () => {
     await pollUntil(() => restored.editor != null);
     expect(restored.getFileState()).toBe("modified");
     restored.destroy();
+  });
+
+  it("refuses to write a restored table whose cached encoding was never validated", async () => {
+    fs.writeFileSync(filePath, "name;value\r\ncoffee;\uFFFD");
+    const item = await openTable();
+    const state = item.serialize();
+    expect(state.metadata.encodingValidated).toBe(true);
+    delete state.metadata.encodingValidated;
+    const documents = mainModule.serializeSessionState();
+    const pane = lumine.workspace.paneForItem(item);
+    pane.removeItem(item, false);
+    item.destroy();
+
+    // The older reader cached a replacement character for the source euro byte.
+    fs.writeFileSync(filePath, windows1252File);
+    const { mtimeMs, size } = fs.statSync(filePath);
+    state.diskFingerprint = `${mtimeMs}:${size}`;
+    const copyPath = path.join(directory, "copy.csv");
+    const copyBytes = Buffer.from("existing destination\n");
+    fs.writeFileSync(copyPath, copyBytes);
+
+    mainModule.restoreSessionState(documents);
+    const restored = mainModule.deserializeDelimitedTextEditor(state);
+    try {
+      await pollUntil(() => restored.editor != null);
+      expect(restored.editor.getRows()).toEqual([["coffee", "\uFFFD"]]);
+      await expectAsync(restored.save()).toBeRejectedWith(invalidEncoding);
+      await expectAsync(restored.saveAs(copyPath)).toBeRejectedWith(
+        invalidEncoding,
+      );
+      expect(restored.getPath()).toBe(filePath);
+      expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+      expect(fs.readFileSync(copyPath)).toEqual(copyBytes);
+    } finally {
+      restored.destroy();
+    }
   });
 
   it("renders only a viewport-sized subset of a large table", async () => {
