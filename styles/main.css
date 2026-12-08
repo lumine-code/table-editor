@@ -25,6 +25,111 @@ table-editor > .table-editor-grid {
   cursor: cell;
 }
 
+table-editor-column-filter {
+  position: fixed;
+  inset: auto;
+  width: min(340px, calc(100vw - 12px));
+  max-height: calc(100vh - 12px);
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--overlay-border-color);
+  border-radius: var(--menu-box-radius, 6px);
+  background-color: var(--overlay-background-color);
+  box-shadow: var(--menu-box-shadow, 0 2px 8px rgb(0 0 0 / 16%));
+  color: var(--text-color);
+}
+
+table-editor-column-filter:popover-open {
+  display: grid;
+  gap: 8px;
+}
+
+.column-filter-title,
+.column-filter-value-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.column-filter-search {
+  min-width: 0;
+  width: 100%;
+}
+
+.column-filter-values {
+  max-height: min(236px, 42vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  border: 1px solid var(--base-border-color);
+  border-radius: var(--ui-border-radius);
+}
+
+.column-filter-value {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: var(--menu-item-radius, 4px);
+}
+
+.column-filter-value:hover,
+.column-filter-value:focus-within {
+  background-color: var(--background-color-highlight);
+}
+
+.column-filter-value > .input-checkbox {
+  margin: 0;
+}
+
+.column-filter-blank {
+  font-style: italic;
+}
+
+.column-filter-count,
+.column-filter-page-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.column-filter-count,
+.column-filter-page-status,
+.column-filter-selection-status,
+.column-filter-empty-message {
+  color: var(--text-color-subtle);
+}
+
+.column-filter-empty-message {
+  padding: 6px;
+}
+
+.column-filter-pagination,
+.column-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.column-filter-page-status,
+.column-filter-selection-status {
+  margin-right: auto;
+}
+
+.column-filter-pagination > [hidden] {
+  display: none;
+}
+
+.column-filter-actions {
+  padding-top: 8px;
+  border-top: 1px solid var(--base-border-color);
+}
+
 table-editor lumine-text-editor[mini] {
   position: fixed;
   z-index: 3;

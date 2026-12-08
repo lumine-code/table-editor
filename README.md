@@ -13,6 +13,7 @@ Table Editor opens delimited text through a preview where the delimiter, encodin
 - **Delimited text**: opens CSV, TSV, and configured extensions with a parsing preview.
 - **Table editing**: edits cells and inserts, removes, resizes, reorders, and aligns rows and columns.
 - **Selections**: supports rectangular and multiple selections with copy, cut, and paste.
+- **Column filters**: shows selected values with counts that account for filters in other columns.
 - **History**: groups table operations into undoable transactions and tracks the saved revision.
 - **Large tables**: parses streams incrementally and paints only the visible cells on two Canvas layers.
 - **Safe files**: preserves encoding and delimiters, detects external conflicts, and replaces files atomically.
@@ -33,6 +34,8 @@ Commands available in `lumine-workspace`:
 
 Commands available in `table-editor`:
 
+- `table-editor:filter-column`: choose which values to show in the current column,
+- `table-editor:clear-filters`: clear every column filter,
 - `table-editor:go-to-cell`: move the cursor to a specified row and column,
 - `table-editor:move-to-start-of-row`: move each cursor to the first column,
 - `table-editor:move-to-end-of-row`: move each cursor to the last column,
