@@ -174,7 +174,9 @@ describe("table-editor models", () => {
       ["b", "first"],
       ["b", "third"],
     ]);
-    expect(display.screenToModelRowsMap).toEqual([1, 0, 2]);
+    expect([0, 1, 2].map((row) => display.screenRowToModelRow(row))).toEqual([
+      1, 0, 2,
+    ]);
     display.destroy();
     table.destroy();
   });
