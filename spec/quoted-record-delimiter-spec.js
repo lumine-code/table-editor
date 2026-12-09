@@ -15,28 +15,19 @@ beforeEach(() => {
 });
 
 describe("Quoted record delimiter detection", () => {
-  let scratch, parent, service, edge, item;
+  let scratch, parent, item;
 
   beforeEach(async () => {
-    service = item = null;
+    item = null;
     parent = fs.realpathSync.native(os.tmpdir());
     scratch = fs.realpathSync.native(
       fs.mkdtempSync(path.join(parent, "table-records-")),
     );
     await lumine.packages.activatePackage("table-editor");
-    edge = lumine.packages.serviceHub.consume(
-      "table-editor",
-      "^1.0.0",
-      (api) => {
-        service = api;
-      },
-    );
-    expect(service).toBeDefined();
   });
 
   afterEach(async () => {
     item?.destroy();
-    edge?.dispose();
     await lumine.fileWatchClient.settlePendingTeardown();
     if (scratch && fs.existsSync(scratch)) {
       const current = fs.realpathSync.native(scratch);
@@ -60,7 +51,9 @@ describe("Quoted record delimiter detection", () => {
   async function openTable(text, options = {}) {
     const filePath = path.join(scratch, "records.csv");
     fs.writeFileSync(filePath, text, "utf8");
-    item = new service.DelimitedTextEditor({
+    item = lumine.deserializers.deserialize({
+      deserializer: "table-editor/DelimitedTextEditor",
+      version: 2,
       filePath,
       options: {
         delimiter: ",",

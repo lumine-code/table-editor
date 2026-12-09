@@ -1,9 +1,11 @@
 describe("table pane copies", () => {
-  let main, items;
+  let Table, TableEditor, items;
 
   beforeEach(async () => {
     items = [];
-    main = (await lumine.packages.activatePackage("table-editor")).mainModule;
+    await lumine.packages.activatePackage("table-editor");
+    Table = require("../lib/table");
+    TableEditor = require("../lib/table-editor");
   });
 
   afterEach(() => {
@@ -11,7 +13,6 @@ describe("table pane copies", () => {
   });
 
   it("copies standalone presentation and selections while retaining shared writable data", () => {
-    const { Table, TableEditor } = main.provideTableEditor();
     const table = new Table({ columns: ["value"], rows: [["b"], ["a"]] });
     table.initializeAfterSetup();
     const original = new TableEditor({ table });
@@ -42,7 +43,6 @@ describe("table pane copies", () => {
   });
 
   it("rejects an aborted copy before retaining resources", () => {
-    const { TableEditor } = main.provideTableEditor();
     const original = new TableEditor();
     items.push(original);
     const controller = new AbortController();

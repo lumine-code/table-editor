@@ -1,15 +1,18 @@
+const path = require("node:path");
+
 describe("Table Editor complete input budgets", () => {
-  let main, models;
+  let Table, TableEditor, models;
   beforeEach(async () => {
     models = [];
-    main = (await lumine.packages.activatePackage("table-editor")).mainModule;
+    const pack = await lumine.packages.activatePackage("table-editor");
+    Table = require(path.join(pack.path, "lib", "table"));
+    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
   });
   afterEach(async () => {
     for (const model of models) model.destroy();
     await lumine.packages.deactivatePackage("table-editor");
   });
   function create() {
-    const { Table, TableEditor } = main.provideTableEditor();
     const table = new Table({ columns: ["A", "B"], rows: [["keep", "other"]] });
     const editor = new TableEditor({ table });
     models.push(editor);

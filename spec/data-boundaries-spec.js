@@ -4,10 +4,9 @@ const path = require("path");
 const { parse } = require("csv-parse/sync");
 
 describe("Table Editor actual data boundaries", () => {
-  let main, models, directory, temporaryRoot;
-  function model(rows) {
-    const { Table, TableEditor } = main.provideTableEditor();
-    const table = new Table({ columns: ["A", "B"], rows });
+  let Table, TableEditor, models, directory, temporaryRoot;
+  function model(rows, columns = ["A", "B"]) {
+    const table = new Table({ columns, rows });
     const editor = new TableEditor({ table });
     models.push(editor);
     const view = lumine.views.getView(editor);
@@ -15,14 +14,25 @@ describe("Table Editor actual data boundaries", () => {
     table.initializeAfterSetup();
     return { table, editor, view };
   }
+  async function openFile(filePath) {
+    const item = lumine.deserializers.deserialize({
+      deserializer: "table-editor/DelimitedTextEditor",
+      version: 2,
+      filePath,
+    });
+    models.push(item);
+    await item.openTableEditor();
+    return item;
+  }
   beforeEach(async () => {
     models = [];
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporaryRoot, "table-data-boundary-")),
     );
-    const pack = await lumine.packages.activatePackage("table-editor");
-    main = pack.mainModule;
+    await lumine.packages.activatePackage("table-editor");
+    Table = require("../lib/table");
+    TableEditor = require("../lib/table-editor");
     jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
   });
   afterEach(async () => {
@@ -107,10 +117,7 @@ describe("Table Editor actual data boundaries", () => {
   it("keeps an edit made during an actual atomic save marked as unsaved", async () => {
     const filePath = path.join(directory, "save.csv");
     fs.writeFileSync(filePath, "initial,value\n");
-    const { DelimitedTextEditor } = main.provideTableEditor();
-    const item = new DelimitedTextEditor({ filePath });
-    models.push(item);
-    await item.openTableEditor();
+    const item = await openFile(filePath);
     item.editor.setValueAtPosition([0, 0], "saved");
     const rename = fs.promises.rename.bind(fs.promises);
     let release, entered;
@@ -218,16 +225,10 @@ describe("Table Editor actual data boundaries", () => {
     expect(table.getRows()).toEqual([["one", "two"]]);
   });
   it("keeps separated column deletion tied to its original ranges", () => {
-    const { Table, TableEditor } = main.provideTableEditor();
-    const table = new Table({
-      columns: ["A", "B", "C", "D", "E"],
-      rows: [["a", "b", "c", "d", "e"]],
-    });
-    const editor = new TableEditor({ table });
-    models.push(editor);
-    const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
-    table.initializeAfterSetup();
+    const { table, editor, view } = model(
+      [["a", "b", "c", "d", "e"]],
+      ["A", "B", "C", "D", "E"],
+    );
     editor.setSelectedRanges([
       [
         [0, 1],
@@ -264,10 +265,7 @@ describe("Table Editor actual data boundaries", () => {
   it("serializes accepted save snapshots and lets their filesystem job finish after retirement", async () => {
     const filePath = path.join(directory, "queued.csv");
     fs.writeFileSync(filePath, "initial,value\n");
-    const { DelimitedTextEditor } = main.provideTableEditor();
-    const item = new DelimitedTextEditor({ filePath });
-    models.push(item);
-    await item.openTableEditor();
+    const item = await openFile(filePath);
     item.editor.setValueAtPosition([0, 0], "first");
     const rename = fs.promises.rename.bind(fs.promises);
     let release, entered;

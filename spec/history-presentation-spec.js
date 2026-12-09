@@ -1,8 +1,9 @@
+const path = require("node:path");
+
 describe("Table Editor native history and presentation", () => {
-  let main, editors;
+  let Table, TableEditor, editors;
 
   function create(rows = [["b"], ["d"], ["a"], ["c"]]) {
-    const { Table, TableEditor } = main.provideTableEditor();
     const table = new Table({
       columns: ["name"],
       rows: rows.map((row) => [...row]),
@@ -32,7 +33,8 @@ describe("Table Editor native history and presentation", () => {
       throw Error("Unexpected window");
     });
     const pack = await lumine.packages.activatePackage("table-editor");
-    main = pack.mainModule;
+    Table = require(path.join(pack.path, "lib", "table"));
+    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
     jasmine.attachToDOM(lumine.workspace.getElement());
   });
 

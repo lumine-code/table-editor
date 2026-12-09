@@ -1,5 +1,7 @@
 "use strict";
 
+const path = require("node:path");
+
 const keys = [
   "v20",
   "v2",
@@ -23,11 +25,12 @@ function sortedRows(rows, direction) {
 }
 
 describe("Table Editor display sorting", () => {
-  let main;
-  let editors;
+  let Table, TableEditor, editors;
 
   beforeEach(async () => {
-    main = (await lumine.packages.activatePackage("table-editor")).mainModule;
+    const pack = await lumine.packages.activatePackage("table-editor");
+    Table = require(path.join(pack.path, "lib", "table"));
+    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
     editors = [];
   });
 
@@ -36,7 +39,6 @@ describe("Table Editor display sorting", () => {
   });
 
   function create(rowCount = 25_000) {
-    const { Table, TableEditor } = main.provideTableEditor();
     const rows = Array.from({ length: rowCount }, (_, index) => [
       keys[index % keys.length],
       index,

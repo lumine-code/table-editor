@@ -9,18 +9,6 @@ describe("table-editor package", () => {
     mainModule = pkg.mainModule;
   });
 
-  it("provides the clean 1.0 model API", () => {
-    const api = mainModule.provideTableEditor();
-    expect(Object.keys(api).sort()).toEqual([
-      "DelimitedTextEditor",
-      "DisplayTable",
-      "Range",
-      "Table",
-      "TableEditor",
-    ]);
-    expect(api.CSVEditor).toBeUndefined();
-  });
-
   it("keeps document recovery separate from project preferences and rejects legacy pane state", () => {
     expect(mainModule.serializeSessionState()).toEqual({ tables: {} });
     expect(mainModule.filePreferences.serialize()).toEqual({

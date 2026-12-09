@@ -17,7 +17,6 @@
   "license": "MIT",
   "main": "./lib/main",
   "files": [
-    "docs",
     "keymaps",
     "lib",
     "menus",
@@ -42,12 +41,6 @@
     "format:check": "prettier --check ."
   },
   "providedServices": {
-    "table-editor": {
-      "description": "Exposes reusable table models and a delimited-text pane item.",
-      "versions": {
-        "1.0.0": "provideTableEditor"
-      }
-    },
     "background-tips.provider": {
       "versions": {
         "1.0.0": "provideBackgroundTips"

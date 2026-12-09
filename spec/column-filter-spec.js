@@ -2,14 +2,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 describe("Table Editor column filters", () => {
-  let service, editors, directory, fileItem;
+  let Table, TableEditor, editors, directory, fileItem;
 
   beforeEach(async () => {
     editors = [];
     jasmine.useRealClock();
     jasmine.attachToDOM(lumine.workspace.getElement());
     const pack = await lumine.packages.activatePackage("table-editor");
-    service = pack.mainModule.provideTableEditor();
+    Table = require(path.join(pack.path, "lib", "table"));
+    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
   });
 
   afterEach(async () => {
@@ -29,12 +30,12 @@ describe("Table Editor column filters", () => {
   });
 
   function display(columns, rows) {
-    const table = new service.Table({
+    const table = new Table({
       columns,
       rows: rows.map((row) => row.slice()),
     });
     table.initializeAfterSetup();
-    const editor = new service.TableEditor({ table });
+    const editor = new TableEditor({ table });
     editors.push(editor);
     const view = lumine.views.getView(editor);
     jasmine.attachToDOM(view);
@@ -137,7 +138,7 @@ describe("Table Editor column filters", () => {
         ["no", "also hidden"],
       ],
     );
-    const second = new service.TableEditor({ table });
+    const second = new TableEditor({ table });
     editors.push(second);
     const target = table.getRow(2);
     await filter(view, editor, 0, ["yes"]);
