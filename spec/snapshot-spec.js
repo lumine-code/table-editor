@@ -65,6 +65,79 @@ describe("shared table state snapshots", () => {
     expect(editors[0].isModified()).toBe(true);
   });
 
+  it("saves a restoring file tab with its open intent and layout before the read finishes", async () => {
+    const DelimitedDocument = require("../lib/delimited-document");
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "table-snapshot-")),
+    );
+    const filePath = path.join(directory, "data.csv");
+    const previewPath = path.join(directory, "preview.csv");
+    fs.writeFileSync(filePath, "name,value\nfirst,1");
+    fs.writeFileSync(previewPath, "name,value\npreview,2");
+    lumine.config.set("table-editor.showPreview", true);
+    const layout = { columns: { 0: { width: 270, align: "right" } } };
+    const loadStarted = Promise.withResolvers();
+    const readGate = Promise.withResolvers();
+    const load = DelimitedDocument.prototype.load;
+    spyOn(DelimitedDocument.prototype, "load").and.callFake(async function (
+      ...args
+    ) {
+      if (this.filePath === filePath) {
+        loadStarted.resolve();
+        await readGate.promise;
+      }
+      return load.apply(this, args);
+    });
+
+    const item = lumine.deserializers.deserialize({
+      deserializer: "table-editor/DelimitedTextEditor",
+      version: 2,
+      filePath,
+      options: { delimiter: ",", header: true },
+      opened: true,
+      layout,
+    });
+
+    try {
+      await lumine.workspace.open(previewPath);
+      await lumine.workspace.open(item);
+      await loadStarted.promise;
+      const releaseBlockedCapture = setTimeout(readGate.resolve, 2000);
+      let state;
+      try {
+        state = JSON.parse(JSON.stringify(await lumine.captureState()));
+        expect(item.editor).toBeUndefined();
+        const items = state.workspace.paneContainers.center.main.root.items;
+        const saved = items.find((entry) => entry?.filePath === filePath);
+        const preview = items.find((entry) => entry?.filePath === previewPath);
+        expect(saved).toEqual(
+          jasmine.objectContaining({ opened: true, layout }),
+        );
+        expect(preview?.opened).toBe(false);
+        expect(preview?.layout).toBeUndefined();
+      } finally {
+        clearTimeout(releaseBlockedCapture);
+      }
+
+      readGate.resolve();
+      await item.openingPromise;
+      await lumine.deserialize(state);
+      const restored = lumine.workspace
+        .getPaneItems()
+        .find((entry) => entry.getPath?.() === filePath);
+      await globalThis.conditionPromise(() => restored?.editor);
+      expect(restored.editor.getRows()).toEqual([["first", "1"]]);
+      expect(restored.editor.getScreenColumnWidthAt(0)).toBe(270);
+      expect(restored.editor.getScreenColumns()[0].align).toBe("right");
+      const restoredPreview = lumine.workspace
+        .getPaneItems()
+        .find((entry) => entry.getPath?.() === previewPath);
+      expect(restoredPreview?.serialize().opened).toBe(false);
+    } finally {
+      readGate.resolve();
+    }
+  });
+
   it("restores two file views over one modified delimited document", async () => {
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "table-snapshot-")),

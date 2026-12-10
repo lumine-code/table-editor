@@ -5,7 +5,7 @@ const Module = require("node:module");
 const path = require("node:path");
 const { test, mock } = require("node:test");
 
-test("keeps delimited documents and IO unloaded when only ordinary files are open", async () => {
+test("keeps delimited documents and IO unloaded when only ordinary files are open", () => {
   const originalLoad = Module._load;
   const lumineAPI = { Point: class Point {}, Emitter: class Emitter {} };
   const load = mock.method(Module, "_load", function (specifier, ...args) {
@@ -35,7 +35,6 @@ test("keeps delimited documents and IO unloaded when only ordinary files are ope
       main.tableEditorViewProvider({ getTitle: () => "Ordinary item" }),
       undefined,
     );
-    await main.prepareToSerialize();
     assert.deepEqual(main.serializeSessionState(), { tables: {} });
     assert.equal(main.filePreferences._files, null);
     for (const filename of [

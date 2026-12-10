@@ -577,6 +577,14 @@ describe("delimited text pane item", () => {
         ["alpha", "1"],
         ["beta", "edited before the disk change"],
       ]);
+      expect(restored.serialize()).toEqual(
+        jasmine.objectContaining({
+          tableId: state.tableId,
+          opened: true,
+          encodingReadError: state.encodingReadError,
+          metadata: state.metadata,
+        }),
+      );
       await expectAsync(restored.save()).toBeRejectedWith(invalidEncoding);
       await restored.saveAs(copyPath);
       expect(restored.editor).toBeDefined();
