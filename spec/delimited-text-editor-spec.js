@@ -445,20 +445,58 @@ describe("delimited text pane item", () => {
     }
   });
 
-  it("retargets a moved table without replacing unsaved edits or the shared model", async () => {
+  it("reopens a physically moved table with its unsaved edits and undo history", async () => {
+    jasmine.useRealClock();
+    const workspace = lumine.workspace;
     const item = await openTable();
+    const document = item.document;
+    await document.watcher.ready;
+    const originalContents = fs.readFileSync(filePath, "utf8");
     item.editor.setValueAtPosition([0, 1], "unsaved");
-    const table = item.document.table;
+    const table = document.table;
+    const ownerPane = workspace.paneForItem(item);
+    const independentPane = ownerPane.splitRight({ activate: false });
+    const independent = path.join(directory, "independent.txt");
+    fs.writeFileSync(independent, "independent text");
     const target = path.join(directory, "moved.csv");
     const rename = { oldPath: filePath, newPath: target, isDirectory: false };
-    const move = lumine.workspace.beginFileMove([rename]);
-    await move.ready;
-    fs.renameSync(filePath, target);
-    await move.complete([rename]);
+    const move = workspace.beginFileMove([rename]);
+    let confirmed = [],
+      opening;
+    try {
+      await move.ready;
+      fs.renameSync(filePath, target);
+      confirmed = [rename];
+
+      const openCompleted = jasmine.createSpy("table open completed");
+      opening = workspace.open(target, {
+        pane: ownerPane,
+        searchAllPanes: true,
+      });
+      void opening.then(openCompleted, openCompleted);
+      const unrelated = await workspace.open(independent, {
+        pane: independentPane,
+        activatePane: false,
+      });
+      expect(unrelated.getText()).toBe("independent text");
+      expect(openCompleted).not.toHaveBeenCalled();
+    } finally {
+      await move.complete(confirmed);
+    }
+
+    expect(await opening).toBe(item);
     expect(item.getPath()).toBe(target);
-    expect(item.document.table).toBe(table);
+    expect(item.getURI()).toBe(target);
+    expect(item.document).toBe(document);
+    expect(document.table).toBe(table);
     expect(item.editor.getRows()[0][1]).toBe("unsaved");
     expect(item.getFileState()).toBe("modified");
+    item.editor.undo();
+    expect(item.editor.getRows()[0][1]).toBe("1");
+    item.editor.redo();
+    expect(item.editor.getRows()[0][1]).toBe("unsaved");
+    expect(fs.existsSync(filePath)).toBeFalse();
+    expect(fs.readFileSync(target, "utf8")).toBe(originalContents);
   });
 
   it("reconciles an external edit arriving just after its own save", async () => {
