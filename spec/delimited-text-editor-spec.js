@@ -223,6 +223,53 @@ describe("delimited text pane item", () => {
     expect(element.querySelector(".table-editor-remember-choice")).toBeNull();
   });
 
+  it("keeps parsing options available after cancelling a large CSV load", async () => {
+    const value = "x".repeat(1024 * 1024);
+    fs.writeFileSync(filePath, `name;value\r\nalpha;${value}`, "utf8");
+    lumine.config.set("table-editor.showPreview", true);
+    lumine.config.set("table-editor.delimitedText.previewRows", 1);
+    lumine.config.set("table-editor.delimitedText.largeFileWarningMB", 1);
+    const item = await lumine.workspace.open(filePath);
+    const pane = lumine.workspace.paneForItem(item);
+    const confirm = spyOn(
+      pane.getContainer().getWindow(),
+      "confirm",
+    ).and.resolveTo(1);
+    const element = lumine.views.getView(item);
+    const form = element.querySelector("table-editor-form");
+    await pollUntil(() => !form.openTableEditorButton.disabled);
+    form.headerInput.checked = false;
+    form.headerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await pollUntil(() => !form.openTableEditorButton.disabled);
+    const previewReadCount = fileReadClosures.length;
+
+    form.openTableEditorButton.click();
+    expect(await item.openingPromise).toBeNull();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect([...confirm.calls.mostRecent().args[0].buttons]).toEqual([
+      "Load Table",
+      "Cancel",
+    ]);
+    expect(fileReadClosures.length).toBe(previewReadCount);
+    expect(item.document.table).toBeUndefined();
+    expect(element.querySelector("table-editor-progress")).toBeNull();
+    const remainingForm = element.querySelector("table-editor-form");
+    expect(remainingForm).toBe(form);
+    expect(form.headerInput.checked).toBeFalse();
+    expect(form.openTableEditorButton.disabled).toBeFalse();
+
+    if (remainingForm !== form) return;
+    confirm.and.resolveTo(0);
+    form.openTableEditorButton.click();
+    await item.openingPromise;
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const [header, record] = item.editor.getRows();
+    expect(header).toEqual(["name", "value"]);
+    expect(record[0]).toBe("alpha");
+    expect(record[1] === value).toBeTrue();
+    expect(element.querySelector("table-editor-progress")).toBeNull();
+  });
+
   it("closes superseded and retired preview file streams", async () => {
     lumine.config.set("table-editor.showPreview", true);
     const firstRead = holdNextFileRead();
