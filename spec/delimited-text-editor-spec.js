@@ -20,7 +20,7 @@ function pollUntil(condition, timeoutMs = 15000) {
 
 describe("delimited text pane item", () => {
   let directory, filePath, mainModule, workspaceElement;
-  let previewReads, fileReadClosures;
+  let previewReads, fileReadClosures, onFileRead;
   const invalidEncoding = jasmine.objectContaining({
     code: "DELIMITED_INVALID_ENCODING",
   });
@@ -36,6 +36,7 @@ describe("delimited text pane item", () => {
       "previewCSV",
     ).and.callThrough();
     fileReadClosures = [];
+    onFileRead = null;
     const createReadStream = fs.createReadStream;
     spyOn(fs, "createReadStream").and.callFake((readPath, ...args) => {
       const stream = createReadStream(readPath, ...args);
@@ -46,6 +47,7 @@ describe("delimited text pane item", () => {
         fileReadClosures.push(
           new Promise((resolve) => stream.once("close", resolve)),
         );
+        onFileRead?.(stream);
       }
       return stream;
     });
@@ -86,6 +88,24 @@ describe("delimited text pane item", () => {
     const item = await lumine.workspace.open(filePath);
     await pollUntil(() => item.editor != null, 30000);
     return item;
+  }
+
+  function holdNextFileRead() {
+    const entered = Promise.withResolvers();
+    onFileRead = (stream) => {
+      onFileRead = null;
+      const read = stream._read.bind(stream);
+      const readSpy = spyOn(stream, "_read").and.callFake((size) => {
+        entered.resolve({
+          stream,
+          release() {
+            readSpy.and.callThrough();
+            if (!stream.destroyed) read(size);
+          },
+        });
+      });
+    };
+    return entered.promise;
   }
 
   async function selectWindows1252(form) {
@@ -201,6 +221,37 @@ describe("delimited text pane item", () => {
       element.querySelector("table-editor-form").openTextEditorButton,
     ).toBeUndefined();
     expect(element.querySelector(".table-editor-remember-choice")).toBeNull();
+  });
+
+  it("closes superseded and retired preview file streams", async () => {
+    lumine.config.set("table-editor.showPreview", true);
+    const firstRead = holdNextFileRead();
+    const item = await lumine.workspace.open(filePath);
+    const form = lumine.views.getView(item).querySelector("table-editor-form");
+    const first = await firstRead;
+    let last;
+    const changeHeader = (checked) => {
+      form.headerInput.checked = checked;
+      form.headerInput.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    try {
+      changeHeader(false);
+      expect(first.stream.destroyed).toBeTrue();
+      await pollUntil(() => !form.openTableEditorButton.disabled);
+      const rows = form.preview.querySelectorAll("tbody tr");
+      expect(rows.length).toBe(3);
+      expect(rows[0].textContent).toContain("name");
+      expect(form.preview.querySelector(".alert-danger")).toBeNull();
+
+      const lastRead = holdNextFileRead();
+      changeHeader(true);
+      last = await lastRead;
+      await lumine.workspace.paneForItem(item).destroyItem(item, true);
+      expect(last.stream.destroyed).toBeTrue();
+    } finally {
+      first.release();
+      last?.release();
+    }
   });
 
   it("requires a successful encoding preview before opening Windows-1252 bytes", async () => {

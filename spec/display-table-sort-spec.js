@@ -210,6 +210,40 @@ describe("Table Editor display sorting", () => {
     expect(workers.length).toBe(2);
   });
 
+  it("retires an unreadable Chromium worker reply without applying its order", async () => {
+    const { editor, table } = create();
+    const workers = observeWorkers();
+    const sourceOrder = rowIds(table.getRows());
+    const ascending = sortedRows(table.getRows(), 1);
+    const descending = sortedRows(table.getRows(), -1);
+    expect(await editor.sortBy(0, 1)).toBe(true);
+    const report = spyOn(lumine.notifications, "addError");
+    const worker = workers[0];
+    const send = spyOn(worker, "postMessage");
+
+    const failed = editor.sortBy(0, -1);
+    const apply = editor.applySort();
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledTimes(1);
+    worker.dispatchEvent(new MessageEvent("messageerror"));
+    await Promise.resolve();
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledOnceWith("Unable to sort table rows", {
+      detail: "Unable to read the table sort worker result",
+      dismissable: true,
+    });
+    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(ascending));
+    expect(rowIds(table.getRows())).toEqual(sourceOrder);
+    expect(table.isModified()).toBeFalse();
+
+    const retry = editor.sortBy(0, -1);
+    expect(await failed).toBe(false);
+    expect(await apply).toBe(false);
+    expect(await retry).toBe(true);
+    expect(workers.length).toBe(2);
+    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(descending));
+  });
+
   it("cancels worker jobs when the package deactivates", async () => {
     const { editor, table } = create();
     const workers = observeWorkers((worker) => spyOn(worker, "postMessage"));
