@@ -24,6 +24,19 @@ describe("Table Editor actual data boundaries", () => {
     await item.openTableEditor();
     return item;
   }
+  async function moveFile(source, target, onReady) {
+    const planned = { oldPath: source, newPath: target };
+    const move = lumine.workspace.beginFileMove([planned]);
+    let confirmed = [];
+    try {
+      await move.ready;
+      onReady?.();
+      fs.renameSync(source, target);
+      confirmed = [planned];
+    } finally {
+      await move.complete(confirmed);
+    }
+  }
   beforeEach(async () => {
     models = [];
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
@@ -139,6 +152,106 @@ describe("Table Editor actual data boundaries", () => {
     expect(fs.readFileSync(filePath, "utf8")).toBe("saved,value\n");
     expect(item.isModified()).toBe(true);
     expect(item.getFileState()).toBe("modified");
+  });
+  it("moves an open CSV after its atomic replacement, keeping later edits and undo", async () => {
+    const source = path.join(directory, "source.csv");
+    const target = path.join(directory, "moved.csv");
+    const independentPath = path.join(directory, "independent.csv");
+    fs.writeFileSync(source, "initial,value\n");
+    fs.writeFileSync(independentPath, "separate,value\n");
+    const item = await openFile(source);
+    const independent = await openFile(independentPath);
+    const document = item.document;
+    const table = document.table;
+    const rename = fs.promises.rename.bind(fs.promises);
+    const replacement = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const order = [];
+    spyOn(fs.promises, "rename").and.callFake(async (from, to) => {
+      if (to === source) {
+        replacement.resolve();
+        await release.promise;
+        order.push("replace");
+      }
+      return rename(from, to);
+    });
+    item.editor.setValueAtPosition([0, 0], "saved");
+    const saving = item.save();
+    let moving;
+    try {
+      await replacement.promise;
+      item.editor.setValueAtPosition([0, 0], "unsaved");
+      moving = moveFile(source, target, () => order.push("move"));
+      independent.editor.setValueAtPosition([0, 0], "independent");
+      await independent.save();
+      expect(fs.readFileSync(independentPath, "utf8")).toBe(
+        "independent,value\n",
+      );
+    } finally {
+      release.resolve();
+      await Promise.all([saving, moving]);
+    }
+    expect(order).toEqual(["replace", "move"]);
+    expect(fs.existsSync(source)).toBeFalse();
+    expect(fs.readFileSync(target, "utf8")).toBe("saved,value\n");
+    expect(item.getPath()).toBe(target);
+    expect(item.document).toBe(document);
+    expect(document.table).toBe(table);
+    expect(item.editor.getRows()[0][0]).toBe("unsaved");
+    expect(item.getFileState()).toBe("modified");
+    item.editor.undo();
+    expect(item.editor.getRows()[0][0]).toBe("saved");
+    expect(item.isModified()).toBeFalse();
+  });
+  it("releases a blocked file move and permits retry after an atomic save fails", async () => {
+    const source = path.join(directory, "source.csv");
+    const target = path.join(directory, "moved.csv");
+    fs.writeFileSync(source, "initial,value\n");
+    const item = await openFile(source);
+    const rename = fs.promises.rename.bind(fs.promises);
+    const replacement = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const failure = Object.assign(new Error("Atomic replacement failed"), {
+      code: "EIO",
+    });
+    let attempts = 0;
+    spyOn(fs.promises, "rename").and.callFake(async (from, to) => {
+      if (to === source && ++attempts === 1) {
+        replacement.resolve();
+        await release.promise;
+        throw failure;
+      }
+      return rename(from, to);
+    });
+    item.editor.setValueAtPosition([0, 0], "saved");
+    const saveFailure = expectAsync(item.save()).toBeRejectedWith(failure);
+    const planned = { oldPath: source, newPath: target };
+    const workspace = lumine.workspace;
+    let moveFailure, busyFailure;
+    try {
+      await replacement.promise;
+      moveFailure = expectAsync(
+        workspace.beginFileMove([planned]).ready,
+      ).toBeRejectedWith(failure);
+      busyFailure = expectAsync(item.save()).toBeRejectedWith(
+        jasmine.objectContaining({
+          message: "Wait for the file move to finish before saving the table.",
+        }),
+      );
+    } finally {
+      release.resolve();
+      await Promise.all([saveFailure, moveFailure, busyFailure]);
+      await workspace.whenFileMovesSettled();
+    }
+    expect(fs.readdirSync(directory)).toEqual(["source.csv"]);
+    expect(fs.readFileSync(source, "utf8")).toBe("initial,value\n");
+    expect(item.isModified()).toBeTrue();
+
+    await item.save();
+    await moveFile(source, target);
+    expect(item.getPath()).toBe(target);
+    expect(fs.existsSync(source)).toBeFalse();
+    expect(fs.readFileSync(target, "utf8")).toBe("saved,value\n");
   });
   it("pastes through the actual Core asynchronous clipboard read contract", async () => {
     const { table, view } = model([["initial", "value"]]);
@@ -262,8 +375,9 @@ describe("Table Editor actual data boundaries", () => {
       ["a", "value"],
     ]);
   });
-  it("serializes accepted save snapshots and lets their filesystem job finish after retirement", async () => {
+  it("finishes accepted save snapshots before moving a retired table", async () => {
     const filePath = path.join(directory, "queued.csv");
+    const target = path.join(directory, "retired.csv");
     fs.writeFileSync(filePath, "initial,value\n");
     const item = await openFile(filePath);
     item.editor.setValueAtPosition([0, 0], "first");
@@ -282,7 +396,7 @@ describe("Table Editor actual data boundaries", () => {
       },
     );
     const first = item.save();
-    let second;
+    let second, moving;
     try {
       await arrival;
       item.editor.setValueAtPosition([0, 0], "second");
@@ -294,13 +408,15 @@ describe("Table Editor actual data boundaries", () => {
       const document = item.document;
       item.destroy();
       const reset = spyOn(document, "resetWatcher").and.callThrough();
+      moving = moveFile(filePath, target);
       release();
-      await Promise.all([first, second]);
+      await Promise.all([first, second, moving]);
       expect(reset).not.toHaveBeenCalled();
-      expect(fs.readFileSync(filePath, "utf8")).toBe("second,value\n");
+      expect(fs.existsSync(filePath)).toBeFalse();
+      expect(fs.readFileSync(target, "utf8")).toBe("second,value\n");
     } finally {
       release();
-      await Promise.all([first, second]);
+      await Promise.all([first, second, moving]);
     }
   });
   it("waits for the actual Core memory clipboard flush before cutting its current cells", async () => {
