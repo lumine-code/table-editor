@@ -626,6 +626,68 @@ describe("delimited text pane item", () => {
     }
   });
 
+  it("keeps a split's queued save on the new URI after Save As", async () => {
+    const item = await openTable();
+    const copy = await item.copy();
+    lumine.workspace.paneForItem(item).splitRight({ items: [copy] });
+    const original = fs.readFileSync(filePath, "utf8");
+    const target = path.join(directory, "renamed.csv");
+    const changed = jasmine.createSpy("path changed");
+    item.onDidChangePath(changed);
+    const publication = [];
+    item.onDidChangePath(() => {
+      publication.push(
+        copy.getURI(),
+        ...lumine.workspace.getPaneItemsForURI(target),
+      );
+    });
+    const movePreferences = spyOn(
+      mainModule.filePreferences,
+      "move",
+    ).and.callThrough();
+    const reset = spyOn(item.document, "resetWatcher").and.callThrough();
+    item.editor.setValueAtPosition([0, 1], "first");
+    const saving = item.saveAs(target);
+    copy.editor.setValueAtPosition([0, 1], "second");
+    await Promise.all([saving, copy.save()]);
+
+    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
+    expect(fs.readFileSync(target, "utf8")).toContain("alpha;second");
+    expect(item.getURI()).toBe(target);
+    expect(copy.getPath()).toBe(target);
+    expect(changed).toHaveBeenCalledOnceWith(target);
+    expect(publication).toEqual([target, item, copy]);
+    expect(movePreferences).toHaveBeenCalledOnceWith(filePath, target);
+    expect(reset).toHaveBeenCalledTimes(2);
+    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([item, copy]);
+    expect(lumine.workspace.getPaneItemsForURI(filePath)).toEqual([]);
+    copy.destroy();
+    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([item]);
+  });
+
+  it("keeps the original destination after a failed Save As", async () => {
+    const item = await openTable();
+    const saving = item.saveAs(path.join(directory, "missing", "new.csv"));
+    item.editor.setValueAtPosition([0, 1], "second");
+    await Promise.all([expectAsync(saving).toBeRejected(), item.save()]);
+    expect(item.getPath()).toBe(filePath);
+    expect(fs.readFileSync(filePath, "utf8")).toContain("alpha;second");
+  });
+
+  it("finishes a queued save on the selected copy after the last view closes", async () => {
+    const item = await openTable();
+    const original = fs.readFileSync(filePath, "utf8");
+    const target = path.join(directory, "retired.csv");
+    const saving = item.saveAs(target);
+    item.editor.setValueAtPosition([0, 1], "second");
+    const queued = item.save();
+    item.destroy();
+    await Promise.all([saving, queued]);
+    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
+    expect(fs.readFileSync(target, "utf8")).toContain("alpha;second");
+    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([]);
+  });
+
   it("reopens a physically moved table with its unsaved edits and undo history", async () => {
     jasmine.useRealClock();
     const workspace = lumine.workspace;
