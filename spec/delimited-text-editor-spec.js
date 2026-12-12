@@ -459,21 +459,104 @@ describe("delimited text pane item", () => {
     await pollUntil(() => !form.openTableEditorButton.disabled);
   });
 
-  it("cancels a queued progress paint when the progress view is removed", async () => {
+  it("keeps a removed progress view's frame from painting its replacement", async () => {
     const item = await openTable();
     const element = lumine.views.getView(item);
+    const callbacks = [];
+    const frame = spyOn(window, "requestAnimationFrame").and.callFake(
+      (callback) => {
+        callbacks.push(callback);
+        return -callbacks.length;
+      },
+    );
     element.ensureProgress();
-    element.input = {
+    const input = {
       getProgress: () => ({ total: 100, length: 50, ratio: 0.5 }),
     };
+    element.input = input;
     element.lines = 12;
     element.requestProgressUpdate();
-    expect(element.frameRequested).toBe(true);
+    const stale = callbacks.at(-1);
+    expect(element.progressFrame.pending).toBe(true);
     element.hideProgress();
-    await timeoutPromise(30);
     expect(element.progress).toBeNull();
-    expect(element.progressFrame).toBeNull();
-    expect(element.frameRequested).toBe(false);
+    expect(element.progressFrame.pending).toBe(false);
+
+    element.ensureProgress();
+    const paint = spyOn(element.progress, "updateReadData");
+    element.input = input;
+    element.lines = 26;
+    const before = callbacks.length;
+    element.requestProgressUpdate();
+    element.requestProgressUpdate();
+    frame.and.callThrough();
+    expect(callbacks.length).toBe(before + 1);
+    stale(0);
+    expect(paint).not.toHaveBeenCalled();
+    expect(element.progressFrame.pending).toBe(true);
+    callbacks.at(-1)(1);
+    expect(paint).toHaveBeenCalledOnceWith(input, 26);
+    expect(element.progressFrame.pending).toBe(false);
+  });
+
+  it("reschedules the initial open and the progress paint independently after adoption", () => {
+    const DelimitedTextEditorElement = require("../lib/csv-editor-element");
+    const element = new DelimitedTextEditorElement();
+    const item = new DelimitedTextEditor({ filePath });
+    const open = spyOn(item, "openIfReady");
+    const iframe = document.createElement("iframe");
+    workspaceElement.appendChild(iframe);
+    workspaceElement.appendChild(element);
+    try {
+      const oldFrames = [];
+      const oldFrame = spyOn(window, "requestAnimationFrame").and.callFake(
+        (callback) => {
+          oldFrames.push(callback);
+          return -oldFrames.length;
+        },
+      );
+      const newFrames = [];
+      const newFrame = spyOn(
+        iframe.contentWindow,
+        "requestAnimationFrame",
+      ).and.callFake((callback) => {
+        newFrames.push(callback);
+        return -newFrames.length;
+      });
+      element.setModel(item);
+      const staleInitial = oldFrames.at(-1);
+      element.ensureProgress();
+      const paint = spyOn(element.progress, "updateReadData");
+      const input = {
+        getProgress: () => ({ total: 100, length: 50, ratio: 0.5 }),
+      };
+      element.input = input;
+      element.lines = 12;
+      element.requestProgressUpdate();
+      const staleProgress = oldFrames.at(-1);
+      iframe.contentDocument.body.appendChild(element);
+      oldFrame.and.callThrough();
+      newFrame.and.callThrough();
+
+      expect(element.ownerDocument).toBe(iframe.contentDocument);
+      expect(staleInitial).not.toBe(staleProgress);
+      expect(element.initialFrame.pending).toBe(true);
+      expect(element.progressFrame.pending).toBe(true);
+      expect(newFrames.length).toBeGreaterThanOrEqual(2);
+      staleInitial(0);
+      staleProgress(0);
+      expect(open).not.toHaveBeenCalled();
+      expect(paint).not.toHaveBeenCalled();
+      newFrames[0](1);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(paint).not.toHaveBeenCalled();
+      newFrames[1](1);
+      expect(paint).toHaveBeenCalledOnceWith(input, 12);
+    } finally {
+      element.destroy();
+      item.destroy();
+      iframe.remove();
+    }
   });
 
   it("publishes modified, conflicted, and unmodified file states", async () => {
