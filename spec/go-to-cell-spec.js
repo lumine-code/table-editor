@@ -28,6 +28,10 @@ describe("Table Editor Go To Cell", () => {
   });
 
   it("uses the shared mini input and navigates the captured table by column name", async () => {
+    expect(dialog.miniEditor.getText()).toBe("");
+    expect(dialog.miniEditor.getPlaceholderText()).toBe(
+      "Examples: 2:3, 2:name",
+    );
     const navigate = spyOn(view, "goToCell").and.callThrough();
     dialog.miniEditor.setText("2:value");
     lumine.commands.dispatch(dialog.miniEditor.element, "core:confirm");
