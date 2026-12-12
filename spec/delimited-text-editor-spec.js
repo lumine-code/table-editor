@@ -578,6 +578,61 @@ describe("delimited text pane item", () => {
     expect(states).toEqual(["modified", "conflicted", "unmodified"]);
   });
 
+  it("keeps local edits made before a debounced disk reload starts", async () => {
+    const item = await openTable();
+    const document = item.document;
+    await document.watcher.ready;
+    const load = spyOn(document, "load").and.callThrough();
+    await document.handleDiskChange(true);
+    item.editor.setValueAtPosition([0, 1], "draft");
+    advanceClock(200);
+    expect(load).not.toHaveBeenCalled();
+    expect(item.getFileState()).toBe("conflicted");
+    expect(item.editor.getRows()[0][1]).toBe("draft");
+  });
+
+  it("restores unsaved edits made while a shared table was reloading from disk", async () => {
+    jasmine.useRealClock();
+    const item = await openTable();
+    const document = item.document;
+    await document.watcher.ready;
+    const copy = await item.copy();
+    const pane = lumine.workspace.paneForItem(item);
+    const table = document.table;
+    const entered = holdNextFileRead();
+    const load = spyOn(document, "load").and.callThrough();
+    try {
+      await document.handleDiskChange(true);
+      const read = await entered;
+      try {
+        copy.editor.setValueAtPosition([0, 1], "shared draft");
+      } finally {
+        read.release();
+      }
+      await load.calls.mostRecent().returnValue;
+      expect(document.table).toBe(table);
+      expect(item.editor.getRows()[0][1]).toBe("shared draft");
+      expect(item.getFileState()).toBe("conflicted");
+    } finally {
+      copy.destroy();
+    }
+
+    const state = item.serialize();
+    const documents = mainModule.serializeSessionState();
+    pane.removeItem(item, false);
+    item.destroy();
+    mainModule.restoreSessionState(documents);
+    const restored = mainModule.deserializeDelimitedTextEditor(state);
+    try {
+      expect(restored.isModified()).toBeTrue();
+      expect(restored.getFileState()).toBe("conflicted");
+      expect(restored.document.table.getRows()[0][1]).toBe("shared draft");
+      expect(fs.readFileSync(filePath, "utf8")).toContain("alpha;1");
+    } finally {
+      restored.destroy();
+    }
+  });
+
   it("shares file data but not display state between copied pane items", async () => {
     const first = await openTable();
     const second = first.copy();
