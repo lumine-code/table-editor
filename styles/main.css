@@ -31,8 +31,8 @@ table-editor-column-filter {
   width: min(340px, calc(100vw - 12px));
   max-height: calc(100vh - 12px);
   margin: 0;
-  padding: 10px;
-  overflow: auto;
+  padding: 0;
+  overflow: clip;
   border: 1px solid var(--overlay-border-color);
   border-radius: var(--menu-box-radius, 6px);
   background-color: var(--overlay-background-color);
@@ -41,8 +41,18 @@ table-editor-column-filter {
 }
 
 table-editor-column-filter:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.column-filter-body {
+  position: relative;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 8px;
+  padding: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .column-filter-title,
@@ -61,7 +71,6 @@ table-editor-column-filter:popover-open {
 .column-filter-values {
   max-height: min(236px, 42vh);
   overflow: auto;
-  overscroll-behavior: contain;
   padding: 3px;
   border: 1px solid var(--base-border-color);
   border-radius: var(--ui-border-radius);

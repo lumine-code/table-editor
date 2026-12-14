@@ -90,6 +90,47 @@ describe("Table Editor column filters", () => {
     await conditionPromise(() => !filterPanel(view), "filter submission");
   }
 
+  it("keeps the filter and value list scrollbars inside a short popover", async () => {
+    const rows = Array.from({ length: 40 }, (_, index) => [`item-${index}`]);
+    const { editor, view } = display(["ID"], rows);
+    const panel = await openFilter(view, editor, 0);
+    panel.style.maxHeight = "170px";
+    await toggle(panel, "item-0");
+    await waitForFrames(
+      () =>
+        panel.querySelectorAll(".lumine-scrollbar.vertical.is-scrollable")
+          .length === 2,
+      { frames: 40, description: "the filter and value list scrollbars" },
+    );
+
+    const body = panel.querySelector(".column-filter-body");
+    const list = panel.querySelector(".column-filter-values");
+    expect(panel.scrollHeight).toBe(panel.clientHeight);
+    list.scrollTop = 100;
+    const track = lumine.scrollbars.getVerticalTrack(body);
+    const { left, width, bottom } = track.getBoundingClientRect();
+    const clientX = left + width / 2;
+    const clientY = bottom - 8;
+    expect(document.elementFromPoint(clientX, clientY)).toBe(track);
+    expect(getComputedStyle(track).cursor).toBe("default");
+    for (const type of ["pointerdown", "pointerup"]) {
+      track.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          clientX,
+          clientY,
+        }),
+      );
+    }
+    expect(body.scrollTop).toBeGreaterThan(0);
+    expect(list.scrollTop).toBe(100);
+    const apply = panel.querySelector(".column-filter-apply");
+    expect(apply.getBoundingClientRect().bottom).toBeLessThanOrEqual(bottom);
+    apply.click();
+    expect(rowsAt(editor, 0)).toEqual(["item-0"]);
+  });
+
   it("combines columns, matches actual blanks and counts alternatives under the other filters", async () => {
     const rows = [
       ["keep", "zeta", "0"],
