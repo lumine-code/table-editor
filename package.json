@@ -57,7 +57,7 @@
     "tableEditorViewProvider"
   ],
   "dependencies": {
-    "@lumine-code/canvas-grid": "github:lumine-code/canvas-grid#200586cfa0283fd4464c56c79b3f72fc1f150d8f",
+    "@lumine-code/canvas-grid": "github:lumine-code/canvas-grid#8dc709f0cd452602921ad20774b3404eb1156dce",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",
     "iconv-lite": "^0.7.3"
