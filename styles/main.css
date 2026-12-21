@@ -87,7 +87,10 @@ table-editor-column-filter:popover-open {
   border-radius: var(--menu-item-radius, 4px);
 }
 
-.column-filter-value:hover,
+.column-filter-value:is(
+  :hover:where(:not([data-scroll-hover-muted] *)),
+  [data-scroll-hover]
+),
 .column-filter-value:focus-within {
   background-color: var(--background-color-highlight);
 }
