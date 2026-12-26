@@ -28,6 +28,144 @@ test("detects common field and record delimiters", () => {
   assert.equal(detectRecordDelimiter("a,b\r\n1,2\r\n"), "\r\n");
 });
 
+test("previews, reads and saves a wide CSV whose first record ends beyond the sample", async (t) => {
+  const file = path.join(temporaryDirectory(t), "wide.csv");
+  const header = Array.from({ length: 7600 }, (_, i) => "Title " + i);
+  const values = header.map((_, i) => "v" + i);
+  const source = [
+    header.join(";"),
+    ['"first line\nsecond line"', ...values.slice(1)].join(";"),
+    values.join(";"),
+    [...values.slice(0, -1), "L".repeat(2500) + " końcówka 😀 "].join(";"),
+  ].join("\n");
+  fs.writeFileSync(file, source);
+  const preview = await readDelimitedFile(
+    file,
+    { delimiter: ";" },
+    { limit: 2 },
+  );
+  assert.equal(preview.metadata.recordDelimiter, "\n");
+  assert.deepEqual(preview.rows[0], header);
+  assert.equal(preview.rows[1][0], "first line\nsecond line");
+  assert.equal(preview.rows[1][7599], "v7599");
+  const { rows, metadata } = await readDelimitedFile(file);
+  assert.equal(metadata.delimiter, ";");
+  assert.equal(metadata.recordDelimiter, "\n");
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.slice(0, 2), preview.rows);
+  await writeDelimitedFileAtomically(file, rows, {}, metadata);
+  assert.equal(fs.readFileSync(file, "utf8"), source);
+});
+
+test("distinguishes CR and CRLF when a sample ends with a carriage return", async (t) => {
+  const file = path.join(temporaryDirectory(t), "boundary.csv");
+  const first = "x".repeat(64 * 1024 - 3);
+  for (const ending of ["\r", "\r\n"]) {
+    fs.writeFileSync(file, first + ",y" + ending + "a,b" + ending);
+    const { rows, metadata } = await readDelimitedFile(file);
+    assert.equal(metadata.recordDelimiter, ending);
+    assert.deepEqual(rows, [
+      [first, "y"],
+      ["a", "b"],
+    ]);
+  }
+});
+
+test("carries escaped quotes and split Unicode characters across samples", async (t) => {
+  const file = path.join(temporaryDirectory(t), "quoted.csv");
+  for (const [encoding, marker, offset, escape] of [
+    ["utf8", [], 65534, '"'],
+    ["utf16-le", [0xff, 0xfe], 32765, "\\"],
+    ["utf16-be", [0xfe, 0xff], 32765, '"'],
+  ]) {
+    const prefix = "x".repeat(offset);
+    for (const [encoded, value] of [
+      [escape + '"', '"'],
+      ["😀", "😀"],
+    ]) {
+      const field = prefix + value + "\n,,,,,";
+      const source = '"' + prefix + encoded + '\n,,,,,"\tend\rnext\tlast';
+      fs.writeFileSync(
+        file,
+        Buffer.concat([Buffer.from(marker), iconv.encode(source, encoding)]),
+      );
+      const { rows, metadata } = await readDelimitedFile(file, { escape });
+      assert.equal(metadata.delimiter, "\t");
+      assert.equal(metadata.recordDelimiter, "\r");
+      assert.deepEqual(rows, [
+        [field, "end"],
+        ["next", "last"],
+      ]);
+    }
+  }
+});
+
+test("stops inspecting a long first record as soon as the preview is cancelled", async (t) => {
+  const file = path.join(temporaryDirectory(t), "cancel.csv");
+  fs.writeFileSync(file, "x".repeat(320 * 1024) + "\ty\n");
+  const controller = new AbortController();
+  const open = fs.promises.open;
+  const positions = [];
+  t.mock.method(fs.promises, "open", async (...args) => {
+    const handle = await open(...args);
+    const read = handle.read.bind(handle);
+    t.mock.method(handle, "read", async (...params) => {
+      positions.push(params[3]);
+      const result = await read(...params);
+      if (positions.length === 2) controller.abort();
+      return result;
+    });
+    return handle;
+  });
+  const result = await readDelimitedFile(
+    file,
+    {},
+    { signal: controller.signal },
+  );
+  assert.equal(result, null);
+  assert.deepEqual(positions, [0, 64 * 1024]);
+});
+
+test("bounds automatic inspection even when no record terminator exists", async (t) => {
+  const file = path.join(temporaryDirectory(t), "single.csv");
+  fs.writeFileSync(file, "a;last");
+  const { delimiter, recordDelimiter } = await inspectDelimitedFile(file);
+  assert.equal(delimiter, ";");
+  assert.equal(recordDelimiter, process.platform === "win32" ? "\r\n" : "\n");
+  const { RECORD_UNITS } = require("../../lib/text-budget");
+  fs.writeFileSync(file, Buffer.alloc(RECORD_UNITS + 1, 120));
+  await assert.rejects(inspectDelimitedFile(file), {
+    code: "ERR_TABLE_TEXT_LIMIT",
+  });
+});
+
+test("recognizes the closing quote after an escaped Windows path separator", async (t) => {
+  const file = path.join(temporaryDirectory(t), "path.csv");
+  const source = '"C:\\\\work\\\\";path\r"a";b\r';
+  fs.writeFileSync(file, source);
+  const { rows, metadata } = await readDelimitedFile(file, { escape: "\\" });
+  assert.equal(metadata.delimiter, ";");
+  assert.equal(metadata.recordDelimiter, "\r");
+  assert.deepEqual(rows, [
+    ["C:\\work\\", "path"],
+    ["a", "b"],
+  ]);
+});
+
+test("respects a custom record boundary while detecting fields beyond the sample", async (t) => {
+  const file = path.join(temporaryDirectory(t), "custom.csv");
+  const first = "x".repeat(65534);
+  fs.writeFileSync(file, '"' + first + '<END>,,,";z<END>b;c');
+  const { rows, metadata } = await readDelimitedFile(file, {
+    recordDelimiter: "<END>",
+  });
+  assert.equal(metadata.delimiter, ";");
+  assert.deepEqual(rows, [
+    [first + "<END>,,,", "z"],
+    ["b", "c"],
+  ]);
+});
+
 test("reads quoted multiline records without relaxing inconsistent columns", async (t) => {
   const directory = temporaryDirectory(t);
   const validPath = path.join(directory, "valid.csv");

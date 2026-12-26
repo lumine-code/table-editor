@@ -20,6 +20,18 @@ const format = {
   escape: '"',
 };
 
+test("counts fields after a quoted value ending in a literal escape", () => {
+  const csv = { ...format, escape: "\\" };
+  const path = '"C:\\\\work\\\\"';
+  validateRecordText(path + ",value\r\n", csv, { columns: 2 });
+  assert.throws(
+    () => validateRecordText(path + ",value,extra", csv, { columns: 2 }),
+    {
+      code: "ERR_TABLE_TEXT_LIMIT",
+    },
+  );
+});
+
 test("tracks escaped quotes and quoted newlines across every token boundary", async () => {
   const text = '"a""b\r\nc",d\r\nx,y\r\n';
   const chunks = [];
