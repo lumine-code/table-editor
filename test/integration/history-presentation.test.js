@@ -158,7 +158,7 @@ describe("Table Editor native history and presentation", () => {
     assert.equal(editor.getScreenColumn(0).name, "changed");
   });
 
-  it("fits the selected visible row after sorting", async () => {
+  it("fits the selected visible row after sorting", () => {
     const { editor, view } = create([["z"], ["a\nb\nc"]]);
     editor.sortBy(0, 1);
     editor.setCursorAtScreenPosition([0, 0]);

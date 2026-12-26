@@ -447,17 +447,10 @@ describe("Table Editor actual data boundaries", () => {
     testContext.mock.method(lumine.clipboard, "write", () => failed);
     const warning = testContext.mock.method(lumine.notifications, "addWarning");
     await lumine.commands.dispatch(view, "core:cut");
-    assert.ok(
-      warning.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, [
-          "Table clipboard operation failed",
-          {
-            detail: failure.message,
-            dismissable: true,
-          },
-        ]),
-      ),
-    );
+    globalThis.assertCalledWith(warning, "Table clipboard operation failed", {
+      detail: failure.message,
+      dismissable: true,
+    });
     assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
   it("does not cut a replacement selection after a pending native clipboard write", async (testContext) => {

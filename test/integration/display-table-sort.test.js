@@ -206,18 +206,15 @@ describe("Table Editor display sorting", () => {
       }),
     );
     assert.equal(await failed, false);
-    assert.deepEqual(
-      report.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(report), [
       [
-        [
-          "Unable to sort table rows",
-          {
-            detail: "worker unavailable",
-            dismissable: true,
-          },
-        ],
+        "Unable to sort table rows",
+        {
+          detail: "worker unavailable",
+          dismissable: true,
+        },
       ],
-    );
+    ]);
     assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(ascending));
 
     assert.equal(await editor.sortBy(0, -1), true);
@@ -243,18 +240,15 @@ describe("Table Editor display sorting", () => {
     worker.dispatchEvent(new MessageEvent("messageerror"));
     await Promise.resolve();
     assert.equal(worker.terminate.mock.callCount(), 1);
-    assert.deepEqual(
-      report.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(report), [
       [
-        [
-          "Unable to sort table rows",
-          {
-            detail: "Unable to read the table sort worker result",
-            dismissable: true,
-          },
-        ],
+        "Unable to sort table rows",
+        {
+          detail: "Unable to read the table sort worker result",
+          dismissable: true,
+        },
       ],
-    );
+    ]);
     assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(ascending));
     assert.deepEqual(rowIds(table.getRows()), sourceOrder);
     assert.equal(table.isModified(), false);

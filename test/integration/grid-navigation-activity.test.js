@@ -23,15 +23,13 @@ describe("Table grid navigation activity", () => {
     adapter.focus();
     assert.equal(reveal.mock.callCount(), 0);
     adapter.moveActiveSelection(1, 0);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[adapter.grid.scrollElement]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [
+      [adapter.grid.scrollElement],
+    ]);
     reveal.mock.resetCalls();
     adapter.scrollCellIntoView(0, 0);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[adapter.grid.scrollElement]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [
+      [adapter.grid.scrollElement],
+    ]);
   });
 });

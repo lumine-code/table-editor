@@ -37,10 +37,7 @@ describe("Table Editor Go To Cell", () => {
     const navigate = t.mock.method(view, "goToCell");
     dialog.miniEditor.setText("2:value");
     lumine.commands.dispatch(dialog.miniEditor.element, "core:confirm");
-    assert.deepEqual(
-      navigate.mock.calls.map((call) => call.arguments),
-      [[[2, "value"]]],
-    );
+    assert.deepEqual(globalThis.callArgs(navigate), [[[2, "value"]]]);
     assert.equal(item.getCursorPosition().row, 1);
     assert.equal(item.getCursorPosition().column, 1);
     assert.equal(dialog.destroyed, true);
@@ -61,10 +58,7 @@ describe("Table Editor Go To Cell", () => {
     read.mock.restore();
     dialog.miniEditor.setText("1:2");
     lumine.commands.dispatch(dialog.miniEditor.element, "core:confirm");
-    assert.deepEqual(
-      navigate.mock.calls.map((call) => call.arguments),
-      [[[1, 2]]],
-    );
+    assert.deepEqual(globalThis.callArgs(navigate), [[[1, 2]]]);
   });
 
   it("destroys its shared input when cancelled or when the panel is destroyed", async () => {

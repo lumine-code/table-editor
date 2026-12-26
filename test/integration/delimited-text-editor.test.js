@@ -134,11 +134,7 @@ describe("delimited text pane item", () => {
     try {
       item.editor.addRow(["gamma", "3"]);
       assert.equal(findRow("rows").value, 3);
-      assert.ok(
-        changed.mock.calls.some((call) =>
-          require("node:util").isDeepStrictEqual(call.arguments, []),
-        ),
-      );
+      globalThis.assertCalledWith(changed);
       lease.dispose();
       changed.mock.resetCalls();
       item.editor.addRow(["delta", "4"]);
@@ -510,10 +506,7 @@ describe("delimited text pane item", () => {
     assert.equal(paint.mock.callCount(), 0);
     assert.equal(element.progressFrame.pending, true);
     callbacks.at(-1)(1);
-    assert.deepEqual(
-      paint.mock.calls.map((call) => call.arguments),
-      [[input, 26]],
-    );
+    assert.deepEqual(globalThis.callArgs(paint), [[input, 26]]);
     assert.equal(element.progressFrame.pending, false);
   });
 
@@ -572,10 +565,7 @@ describe("delimited text pane item", () => {
       assert.equal(open.mock.callCount(), 1);
       assert.equal(paint.mock.callCount(), 0);
       newFrames[1](1);
-      assert.deepEqual(
-        paint.mock.calls.map((call) => call.arguments),
-        [[input, 12]],
-      );
+      assert.deepEqual(globalThis.callArgs(paint), [[input, 12]]);
     } finally {
       element.destroy();
       item.destroy();
@@ -731,15 +721,11 @@ describe("delimited text pane item", () => {
     assert.ok(fs.readFileSync(target, "utf8").includes("alpha;second"));
     assert.equal(item.getURI(), target);
     assert.equal(copy.getPath(), target);
-    assert.deepEqual(
-      changed.mock.calls.map((call) => call.arguments),
-      [[target]],
-    );
+    assert.deepEqual(globalThis.callArgs(changed), [[target]]);
     assert.deepEqual(publication, [target, item, copy]);
-    assert.deepEqual(
-      movePreferences.mock.calls.map((call) => call.arguments),
-      [[filePath, target]],
-    );
+    assert.deepEqual(globalThis.callArgs(movePreferences), [
+      [filePath, target],
+    ]);
     assert.equal(reset.mock.callCount(), 2);
     assert.deepEqual(lumine.workspace.getPaneItemsForURI(target), [item, copy]);
     assert.deepEqual(lumine.workspace.getPaneItemsForURI(filePath), []);
