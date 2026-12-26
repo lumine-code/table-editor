@@ -163,7 +163,7 @@ describe("Table Editor display sorting", () => {
     assert.equal(await editor.sortBy(0, 1), true);
     assert.equal(await editor.sortBy(0, -1), true);
     assert.equal(workers.length, 1);
-    assert.ok(!(workers[0].terminate.mock.callCount() > 0));
+    assert.equal(workers[0].terminate.mock.callCount(), 0);
 
     const ascending = editor.sortBy(0, 1);
     assert.equal(editor.resetSort(), true);
@@ -176,7 +176,7 @@ describe("Table Editor display sorting", () => {
     assert.equal(await editor.sortBy(0, -1), true);
     assert.equal(workers.length, 2);
     clock.tick(14_999);
-    assert.ok(!(workers[1].terminate.mock.callCount() > 0));
+    assert.equal(workers[1].terminate.mock.callCount(), 0);
     clock.tick(1);
     assert.equal(workers[1].terminate.mock.callCount(), 1);
 
