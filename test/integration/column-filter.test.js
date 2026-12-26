@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -6,8 +8,8 @@ describe("Table Editor column filters", () => {
 
   beforeEach(async () => {
     editors = [];
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+
+    window.attachToDOM(lumine.workspace.getElement());
     const pack = await lumine.packages.activatePackage("table-editor");
     Table = require(path.join(pack.path, "lib", "table"));
     TableEditor = require(path.join(pack.path, "lib", "table-editor"));
@@ -38,7 +40,7 @@ describe("Table Editor column filters", () => {
     const editor = new TableEditor({ table });
     editors.push(editor);
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     return { table, editor, view };
   }
 
@@ -105,14 +107,14 @@ describe("Table Editor column filters", () => {
 
     const body = panel.querySelector(".column-filter-body");
     const list = panel.querySelector(".column-filter-values");
-    expect(panel.scrollHeight).toBe(panel.clientHeight);
+    assert.equal(panel.scrollHeight, panel.clientHeight);
     list.scrollTop = 100;
     const track = lumine.scrollbars.getVerticalTrack(body);
     const { left, width, bottom } = track.getBoundingClientRect();
     const clientX = left + width / 2;
     const clientY = bottom - 8;
-    expect(document.elementFromPoint(clientX, clientY)).toBe(track);
-    expect(getComputedStyle(track).cursor).toBe("default");
+    assert.equal(document.elementFromPoint(clientX, clientY), track);
+    assert.equal(getComputedStyle(track).cursor, "default");
     for (const type of ["pointerdown", "pointerup"]) {
       track.dispatchEvent(
         new PointerEvent(type, {
@@ -123,12 +125,12 @@ describe("Table Editor column filters", () => {
         }),
       );
     }
-    expect(body.scrollTop).toBeGreaterThan(0);
-    expect(list.scrollTop).toBe(100);
+    assert.ok(body.scrollTop > 0);
+    assert.equal(list.scrollTop, 100);
     const apply = panel.querySelector(".column-filter-apply");
-    expect(apply.getBoundingClientRect().bottom).toBeLessThanOrEqual(bottom);
+    assert.ok(apply.getBoundingClientRect().bottom <= bottom);
     apply.click();
-    expect(rowsAt(editor, 0)).toEqual(["item-0"]);
+    assert.deepEqual(rowsAt(editor, 0), ["item-0"]);
   });
 
   it("combines columns, matches actual blanks and counts alternatives under the other filters", async () => {
@@ -145,31 +147,31 @@ describe("Table Editor column filters", () => {
     const { editor, table, view } = display(["Group", "Status", "ID"], rows);
 
     await filter(view, editor, 0, ["keep", "other"]);
-    expect(rowsAt(editor, 2)).toEqual(["0", "2", "4", "5", "6", "7"]);
+    assert.deepEqual(rowsAt(editor, 2), ["0", "2", "4", "5", "6", "7"]);
     const status = await openFilter(view, editor, 1);
     await conditionPromise(() => choice(status, ""), "the blank filter choice");
-    expect(count(status, "")).toBe(1);
-    expect(count(status, " ")).toBe(1);
-    expect(count(status, "alpha")).toBe(3);
+    assert.equal(count(status, ""), 1);
+    assert.equal(count(status, " "), 1);
+    assert.equal(count(status, "alpha"), 3);
     await toggle(status, "");
     status.querySelector(".column-filter-apply").click();
     await conditionPromise(() => editor.getScreenRowCount() === 1);
-    expect(rowsAt(editor, 2)).toEqual(["2"]);
+    assert.deepEqual(rowsAt(editor, 2), ["2"]);
 
     const group = await openFilter(view, editor, 0);
     await conditionPromise(() => choice(group, "other"));
-    expect(choice(group, "other").checked).toBe(true);
-    expect(count(group, "other")).toBe(0);
-    expect(count(group, "keep")).toBe(1);
-    expect(count(group, "drop")).toBe(1);
+    assert.equal(choice(group, "other").checked, true);
+    assert.equal(count(group, "other"), 0);
+    assert.equal(count(group, "keep"), 1);
+    assert.equal(count(group, "drop"), 1);
     group.querySelector(".column-filter-reset").click();
     await conditionPromise(() => editor.getScreenRowCount() === 2);
-    expect(rowsAt(editor, 2)).toEqual(["2", "3"]);
-    expect(table.isModified()).toBe(false);
-    expect(table.getRows()).toEqual(rows);
+    assert.deepEqual(rowsAt(editor, 2), ["2", "3"]);
+    assert.equal(table.isModified(), false);
+    assert.deepEqual(table.getRows(), rows);
   });
 
-  it("copies and edits filtered screen rows and preserves the filter through undo and a newer revision", async () => {
+  it("copies and edits filtered screen rows and preserves the filter through undo and a newer revision", async (t) => {
     const { table, editor, view } = display(
       ["Group", "Value"],
       [
@@ -183,7 +185,7 @@ describe("Table Editor column filters", () => {
     editors.push(second);
     const target = table.getRow(2);
     await filter(view, editor, 0, ["yes"]);
-    expect(rowsAt(second, 1)).toEqual([
+    assert.deepEqual(rowsAt(second, 1), [
       "first",
       "hidden",
       "third",
@@ -192,33 +194,31 @@ describe("Table Editor column filters", () => {
 
     view.grid.startSelection({ zone: "body", row: 0, column: 1 });
     view.grid.extendSelection({ zone: "body", row: 1, column: 1 });
-    const write = spyOn(lumine.clipboard, "write").and.resolveTo();
+    const write = t.mock.method(lumine.clipboard, "write", async () => {});
     await lumine.commands.dispatch(view.grid.element, "core:copy");
-    expect(write.calls.mostRecent().args[0]).toBe("first\nthird");
+    assert.equal(write.mock.calls.at(-1).arguments[0], "first\nthird");
 
     editor.setCursorAtScreenPosition([1, 1]);
     await lumine.commands.dispatch(view.grid.element, "core:confirm");
-    expect(view.editor.getText()).toBe("third");
+    assert.equal(view.editor.getText(), "third");
     view.editor.setText("edited");
     await lumine.commands.dispatch(view.editorElement, "core:confirm");
-    expect(table.getRows().map((row) => row[1])).toEqual([
-      "first",
-      "hidden",
-      "edited",
-      "also hidden",
-    ]);
-    expect(editor.getScreenRow(1)).toBe(target);
+    assert.deepEqual(
+      table.getRows().map((row) => row[1]),
+      ["first", "hidden", "edited", "also hidden"],
+    );
+    assert.equal(editor.getScreenRow(1), target);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(rowsAt(editor, 1)).toEqual(["first", "third"]);
+    assert.deepEqual(rowsAt(editor, 1), ["first", "third"]);
 
     const draft = await openFilter(view, editor, 0);
     await toggle(draft, "yes");
     await toggle(draft, "no");
     second.setValueAtPosition([2, 0], "no");
     await conditionPromise(() => count(draft, "yes") === 1, "updated facets");
-    expect(count(draft, "no")).toBe(3);
-    expect(choice(draft, "yes").checked).toBe(false);
-    expect(choice(draft, "no").checked).toBe(true);
+    assert.equal(count(draft, "no"), 3);
+    assert.equal(choice(draft, "yes").checked, false);
+    assert.equal(choice(draft, "no").checked, true);
     draft.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
@@ -226,12 +226,12 @@ describe("Table Editor column filters", () => {
 
     second.setValueAtPosition([3, 0], "yes");
     await conditionPromise(() => editor.getScreenRow(1) === table.getRow(3));
-    expect(rowsAt(editor, 1)).toEqual(["first", "also hidden"]);
+    assert.deepEqual(rowsAt(editor, 1), ["first", "also hidden"]);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(rowsAt(editor, 1)).toEqual(["first"]);
-    expect(editor.getCursorScreenPosition().row).toBe(0);
+    assert.deepEqual(rowsAt(editor, 1), ["first"]);
+    assert.equal(editor.getCursorScreenPosition().row, 0);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(editor.getScreenRow(1)).toBe(target);
+    assert.equal(editor.getScreenRow(1), target);
   });
 
   it("deletes only selected source records even when their screen rows are adjacent", async () => {
@@ -253,41 +253,41 @@ describe("Table Editor column filters", () => {
       view.grid.element,
       "table-editor:delete-row",
     );
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["no", "hidden"],
       ["no", "also hidden"],
     ]);
-    expect(table.getRow(0)).toBe(hidden);
-    expect(editor.getScreenRowCount()).toBe(0);
-    expect(view.grid.normalizedSelections()).toEqual([]);
+    assert.equal(table.getRow(0), hidden);
+    assert.equal(editor.getScreenRowCount(), 0);
+    assert.deepEqual(view.grid.normalizedSelections(), []);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(rowsAt(editor, 1)).toEqual(["first", "third"]);
-    expect(table.getRow(1)).toBe(hidden);
+    assert.deepEqual(rowsAt(editor, 1), ["first", "third"]);
+    assert.equal(table.getRow(1), hidden);
   });
 
-  it("maps a multi-selection paste before edited values change the projection", async () => {
+  it("maps a multi-selection paste before edited values change the projection", async (t) => {
     const { editor, table, view } = display(
       ["Group"],
       [["yes"], ["hidden"], ["yes"], ["yes"]],
     );
     await filter(view, editor, 0, ["yes"]);
     editor.addCursorAtScreenPosition([2, 0]);
-    spyOn(lumine.clipboard, "readWithMetadata").and.resolveTo({
+    t.mock.method(lumine.clipboard, "readWithMetadata", async () => ({
       text: "edited",
       metadata: { values: [[["edited"]]] },
-    });
+    }));
 
     await lumine.commands.dispatch(view.grid.element, "core:paste");
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["edited"],
       ["hidden"],
       ["yes"],
       ["edited"],
     ]);
-    expect(editor.getScreenRows()).toEqual([["yes"]]);
+    assert.deepEqual(editor.getScreenRows(), [["yes"]]);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(editor.getScreenRowCount()).toBe(3);
-    expect(table.getRows()).toEqual([["yes"], ["hidden"], ["yes"], ["yes"]]);
+    assert.equal(editor.getScreenRowCount(), 3);
+    assert.deepEqual(table.getRows(), [["yes"], ["hidden"], ["yes"], ["yes"]]);
   });
 
   it("keeps an open cell edit on its original records when a cursor loses its row", async () => {
@@ -307,14 +307,12 @@ describe("Table Editor column filters", () => {
     view.editor.setText("edited");
 
     table.setValueAtPosition([0, 0], "no");
-    expect(view.isEditing()).toBe(true);
+    assert.equal(view.isEditing(), true);
     await lumine.commands.dispatch(view.editorElement, "core:confirm");
-    expect(table.getRows().map((row) => row[1])).toEqual([
-      "first",
-      "second",
-      "edited",
-      "fourth",
-    ]);
+    assert.deepEqual(
+      table.getRows().map((row) => row[1]),
+      ["first", "second", "edited", "fourth"],
+    );
   });
 
   it("uses the context column and prevents typing into hidden rows when no value is selected", async () => {
@@ -336,10 +334,10 @@ describe("Table Editor column filters", () => {
     await toggle(contextual, "yes");
     contextual.querySelector(".column-filter-apply").click();
     await conditionPromise(() => editor.getScreenRowCount() === 1);
-    expect(editor.getCursorScreenPosition().column).toBe(1);
+    assert.equal(editor.getCursorScreenPosition().column, 1);
 
     await filter(view, editor, 0, ["yes"]);
-    expect(editor.getScreenRowCount()).toBe(0);
+    assert.equal(editor.getScreenRowCount(), 0);
     view.grid.element.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "x",
@@ -347,15 +345,15 @@ describe("Table Editor column filters", () => {
       }),
     );
     await lumine.commands.dispatch(view.grid.element, "core:confirm");
-    expect(view.isEditing()).toBe(false);
-    expect(table.getRows()).toEqual(rows);
-    expect(table.isModified()).toBe(false);
+    assert.equal(view.isEditing(), false);
+    assert.deepEqual(table.getRows(), rows);
+    assert.equal(table.isModified(), false);
 
     await lumine.commands.dispatch(
       view.grid.element,
       "table-editor:clear-filters",
     );
-    expect(editor.getScreenRows()).toEqual(rows);
+    assert.deepEqual(editor.getScreenRows(), rows);
   });
 
   it("preserves the selected row while sorting and resetting the filtered display", async () => {
@@ -370,14 +368,20 @@ describe("Table Editor column filters", () => {
     const row = table.getRow(2);
     editor.setCursorAtScreenPosition([2, 1]);
     await filter(view, editor, 0, ["A"]);
-    expect(editor.getScreenRow(editor.getCursorScreenPosition().row)).toBe(row);
-    expect(view.gridAdapter.rowLabel(1)).toBe(3);
+    assert.equal(
+      editor.getScreenRow(editor.getCursorScreenPosition().row),
+      row,
+    );
+    assert.equal(view.gridAdapter.rowLabel(1), 3);
 
-    expect(view.grid.requestSort(1, "cycle", "alt-click")).toBe(true);
+    assert.equal(view.grid.requestSort(1, "cycle", "alt-click"), true);
     await conditionPromise(() => editor.getScreenRow(0) === row);
-    expect(rowsAt(editor, 1)).toEqual(["bravo", "charlie", "delta"]);
-    expect(editor.getScreenRow(editor.getCursorScreenPosition().row)).toBe(row);
-    expect(view.gridAdapter.rowLabel(0)).toBe(3);
+    assert.deepEqual(rowsAt(editor, 1), ["bravo", "charlie", "delta"]);
+    assert.equal(
+      editor.getScreenRow(editor.getCursorScreenPosition().row),
+      row,
+    );
+    assert.equal(view.gridAdapter.rowLabel(0), 3);
 
     view.grid.startSelection({ zone: "body", row: 1, column: 1 });
     view.grid.extendSelection({ zone: "body", row: 0, column: 1 });
@@ -385,15 +389,18 @@ describe("Table Editor column filters", () => {
       view.grid.element,
       "table-editor:clear-filters",
     );
-    expect(rowsAt(editor, 1)).toEqual([
+    assert.deepEqual(rowsAt(editor, 1), [
       "alpha",
       "bravo",
       "charlie",
       "delta",
       "echo",
     ]);
-    expect(editor.getScreenRow(editor.getCursorScreenPosition().row)).toBe(row);
-    expect(editor.getSelectedRange().serialize()).toEqual([
+    assert.equal(
+      editor.getScreenRow(editor.getCursorScreenPosition().row),
+      row,
+    );
+    assert.deepEqual(editor.getSelectedRange().serialize(), [
       [1, 1],
       [3, 2],
     ]);
@@ -401,22 +408,26 @@ describe("Table Editor column filters", () => {
       view.grid.element,
       "table-editor:clear-sort",
     );
-    expect(table.getRows()).toEqual(rows);
-    expect(editor.getScreenRows()).toEqual(rows);
-    expect(editor.getScreenRow(editor.getCursorScreenPosition().row)).toBe(row);
-    expect(
+    assert.deepEqual(table.getRows(), rows);
+    assert.deepEqual(editor.getScreenRows(), rows);
+    assert.equal(
+      editor.getScreenRow(editor.getCursorScreenPosition().row),
+      row,
+    );
+    assert.deepEqual(
       editor.getSelectedRanges().map((range) => range.serialize()),
-    ).toEqual([
       [
-        [4, 1],
-        [5, 2],
+        [
+          [4, 1],
+          [5, 2],
+        ],
+        [
+          [2, 1],
+          [3, 2],
+        ],
       ],
-      [
-        [2, 1],
-        [3, 2],
-      ],
-    ]);
-    expect(table.isModified()).toBe(false);
+    );
+    assert.equal(table.isModified(), false);
   });
 
   it("saves all records in source order from the workspace CSV opener", async () => {
@@ -445,21 +456,22 @@ describe("Table Editor column filters", () => {
     await filter(view, editor, 0, ["keep"]);
     view.grid.requestSort(1, "cycle", "alt-click");
     await conditionPromise(() => rowsAt(editor, 1)[0] === "bravo");
-    expect(fileItem.isModified()).toBe(false);
+    assert.equal(fileItem.isModified(), false);
     await fileItem.save();
-    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
+    assert.equal(fs.readFileSync(filePath, "utf8"), original);
 
     editor.setCursorAtScreenPosition([0, 1]);
     await lumine.commands.dispatch(view.grid.element, "core:confirm");
-    expect(view.editor.getText()).toBe("bravo");
+    assert.equal(view.editor.getText(), "bravo");
     view.editor.setText("charlie");
     await lumine.commands.dispatch(view.editorElement, "core:confirm");
     await fileItem.save();
-    expect(fs.readFileSync(filePath, "utf8")).toBe(
+    assert.equal(
+      fs.readFileSync(filePath, "utf8"),
       "group;value\r\nkeep;delta\r\nhide;alpha\r\nkeep;charlie\r\n",
     );
-    expect(rowsAt(editor, 1)).toEqual(["charlie", "delta"]);
-    expect(fileItem.isModified()).toBe(false);
+    assert.deepEqual(rowsAt(editor, 1), ["charlie", "delta"]);
+    assert.equal(fileItem.isModified(), false);
   });
 
   it("applies a sort to the entire document and copies filters as independent view state", async () => {
@@ -477,20 +489,20 @@ describe("Table Editor column filters", () => {
 
     const copy = editor.copy();
     editors.push(copy);
-    expect(rowsAt(copy, 1)).toEqual(["bravo", "delta"]);
+    assert.deepEqual(rowsAt(copy, 1), ["bravo", "delta"]);
     copy.resetColumnFilters();
-    expect(rowsAt(copy, 1)).toEqual(["alpha", "bravo", "delta"]);
-    expect(rowsAt(editor, 1)).toEqual(["bravo", "delta"]);
+    assert.deepEqual(rowsAt(copy, 1), ["alpha", "bravo", "delta"]);
+    assert.deepEqual(rowsAt(editor, 1), ["bravo", "delta"]);
 
     await lumine.commands.dispatch(
       view.grid.element,
       "table-editor:apply-sort",
     );
-    expect(table.getRows()).toEqual([original[1], original[2], original[0]]);
-    expect(rowsAt(editor, 1)).toEqual(["bravo", "delta"]);
+    assert.deepEqual(table.getRows(), [original[1], original[2], original[0]]);
+    assert.deepEqual(rowsAt(editor, 1), ["bravo", "delta"]);
     await lumine.commands.dispatch(view.grid.element, "core:undo");
-    expect(table.getRows()).toEqual(original);
-    expect(rowsAt(editor, 1)).toEqual(["bravo", "delta"]);
+    assert.deepEqual(table.getRows(), original);
+    assert.deepEqual(rowsAt(editor, 1), ["bravo", "delta"]);
   });
 
   it("bounds large filter searches and keeps them current when a pending sort is cleared", async () => {
@@ -503,12 +515,12 @@ describe("Table Editor column filters", () => {
       () => choices(panel).length,
       "the first filter page",
     );
-    expect(choices(panel).length).toBeLessThanOrEqual(50);
-    expect(choice(panel, "item-19999")).toBeUndefined();
+    assert.ok(choices(panel).length <= 50);
+    assert.equal(choice(panel, "item-19999"), undefined);
     const first = choices(panel)[0].value;
     panel.querySelector(".column-filter-next").click();
     await conditionPromise(() => choices(panel)[0]?.value !== first);
-    expect(choices(panel).length).toBeLessThanOrEqual(50);
+    assert.ok(choices(panel).length <= 50);
 
     const search = panel.querySelector(".column-filter-search");
     search.value = "item-19999";
@@ -517,12 +529,15 @@ describe("Table Editor column filters", () => {
       () => choice(panel, "item-19999"),
       "a value beyond the current filter page",
     );
-    expect(choices(panel).map((input) => input.value)).toEqual(["item-19999"]);
-    expect(count(panel, "item-19999")).toBe(1);
+    assert.deepEqual(
+      choices(panel).map((input) => input.value),
+      ["item-19999"],
+    );
+    assert.equal(count(panel, "item-19999"), 1);
     await toggle(panel, "item-19999");
 
     const pendingSort = editor.sortBy(0, -1);
-    expect(pendingSort).toEqual(jasmine.any(Promise));
+    assert.equal(pendingSort instanceof Promise, true);
     // Let the worker start before applying the filter and clearing its sort.
     await Promise.resolve();
     panel.querySelector(".column-filter-apply").click();
@@ -530,25 +545,25 @@ describe("Table Editor column filters", () => {
       view.grid.element,
       "table-editor:clear-sort",
     );
-    expect(await pendingSort).toBe(false);
+    assert.equal(await pendingSort, false);
     await conditionPromise(() => editor.getScreenRowCount() === 1);
-    expect(editor.order).toBeNull();
-    expect(editor.getScreenRow(0)).toBe(table.getRow(19_999));
-    expect(editor.getRowCount()).toBe(20_000);
+    assert.equal(editor.order, null);
+    assert.equal(editor.getScreenRow(0), table.getRow(19_999));
+    assert.equal(editor.getRowCount(), 20_000);
 
-    expect(await editor.sortBy(0, -1)).toBe(true);
-    expect(editor.getScreenRows()).toEqual([table.getRow(19_999)]);
+    assert.equal(await editor.sortBy(0, -1), true);
+    assert.deepEqual(editor.getScreenRows(), [table.getRow(19_999)]);
     await lumine.commands.dispatch(
       view.grid.element,
       "table-editor:clear-filters",
     );
-    expect(editor.getScreenRowCount()).toBe(20_000);
-    expect(editor.getScreenRow(0)).toBe(table.getRow(19_999));
+    assert.equal(editor.getScreenRowCount(), 20_000);
+    assert.equal(editor.getScreenRow(0), table.getRow(19_999));
     await lumine.commands.dispatch(
       view.grid.element,
       "table-editor:clear-sort",
     );
-    expect(editor.getScreenRow(0)).toBe(table.getRow(0));
-    expect(editor.getScreenRow(19_999)).toBe(table.getRow(19_999));
+    assert.equal(editor.getScreenRow(0), table.getRow(0));
+    assert.equal(editor.getScreenRow(19_999), table.getRow(19_999));
   });
 });

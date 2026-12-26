@@ -1,8 +1,10 @@
-const Table = require("../lib/table");
-const DisplayTable = require("../lib/display-table");
-const TableEditor = require("../lib/table-editor");
-const DisplayColumn = require("../lib/display-column");
-const Range = require("../lib/range");
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const Table = require("../../lib/table");
+const DisplayTable = require("../../lib/display-table");
+const TableEditor = require("../../lib/table-editor");
+const DisplayColumn = require("../../lib/display-column");
+const Range = require("../../lib/range");
 
 describe("table-editor models", () => {
   beforeEach(async () => {
@@ -26,16 +28,17 @@ describe("table-editor models", () => {
   }
 
   it("uses the plain-text grammar for columns without a syntax override", () => {
-    expect(new DisplayColumn().grammarScope).toBe("text.plain");
+    assert.equal(new DisplayColumn().grammarScope, "text.plain");
   });
 
   it("treats ranges as half-open rectangles", () => {
     const range = new Range([1, 2], [4, 6]);
-    expect(range.getRowCount()).toBe(3);
-    expect(range.getColumnCount()).toBe(4);
-    expect(range.containsPoint([1, 2])).toBe(true);
-    expect(range.containsPoint([4, 2])).toBe(false);
-    expect(range.map((row, column) => `${row}:${column}`).flat().length).toBe(
+    assert.equal(range.getRowCount(), 3);
+    assert.equal(range.getColumnCount(), 4);
+    assert.equal(range.containsPoint([1, 2]), true);
+    assert.equal(range.containsPoint([4, 2]), false);
+    assert.equal(
+      range.map((row, column) => `${row}:${column}`).flat().length,
       12,
     );
   });
@@ -46,12 +49,12 @@ describe("table-editor models", () => {
       table.setValueAtPosition([0, 0], "first");
       table.setValueAtPosition([0, 1], "second");
     });
-    expect(table.getRow(0)).toEqual(["first", "second"]);
-    expect(table.undoStack.length).toBe(1);
+    assert.deepEqual(table.getRow(0), ["first", "second"]);
+    assert.equal(table.undoStack.length, 1);
     table.undo();
-    expect(table.getRow(0)).toEqual(["beta", "2"]);
+    assert.deepEqual(table.getRow(0), ["beta", "2"]);
     table.redo();
-    expect(table.getRow(0)).toEqual(["first", "second"]);
+    assert.deepEqual(table.getRow(0), ["first", "second"]);
     table.destroy();
   });
 
@@ -60,12 +63,12 @@ describe("table-editor models", () => {
     table.setSaveHandler(async () => {});
     table.setValueAtPosition([0, 1], "saved");
     await table.save();
-    expect(table.isModified()).toBe(false);
+    assert.equal(table.isModified(), false);
     table.undo();
-    expect(table.isModified()).toBe(true);
+    assert.equal(table.isModified(), true);
     table.setValueAtPosition([0, 1], "different");
-    expect(table.isModified()).toBe(true);
-    expect(table.currentRevision).not.toBe(table.savedRevision);
+    assert.equal(table.isModified(), true);
+    assert.notEqual(table.currentRevision, table.savedRevision);
     table.destroy();
   });
 
@@ -74,13 +77,13 @@ describe("table-editor models", () => {
     table.addColumnAt(1, "middle");
     table.setValueAtPosition([0, 1], "kept");
     table.addRowAt(1, ["new", "cell", "3"]);
-    expect(table.getColumnCount()).toBe(3);
-    expect(table.getRowCount()).toBe(3);
+    assert.equal(table.getColumnCount(), 3);
+    assert.equal(table.getRowCount(), 3);
     table.undo();
     table.undo();
     table.undo();
-    expect(table.getColumns()).toEqual(["name", "value"]);
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getColumns(), ["name", "value"]);
+    assert.deepEqual(table.getRows(), [
       ["beta", "2"],
       ["alpha", "1"],
     ]);
@@ -93,22 +96,22 @@ describe("table-editor models", () => {
     const second = new TableEditor({ table });
     first.sortBy(0, 1);
     first.setScreenColumnWidthAt(0, 240);
-    expect(first.getScreenRow(0)[0]).toBe("alpha");
-    expect(first.getScreenRows().map((row) => row[0])).toEqual([
-      "alpha",
-      "beta",
-    ]);
-    expect(second.getScreenRow(0)[0]).toBe("beta");
-    expect(first.getScreenColumnWidthAt(0)).toBe(240);
-    expect(second.getScreenColumnWidthAt(0)).toBe(100);
+    assert.equal(first.getScreenRow(0)[0], "alpha");
+    assert.deepEqual(
+      first.getScreenRows().map((row) => row[0]),
+      ["alpha", "beta"],
+    );
+    assert.equal(second.getScreenRow(0)[0], "beta");
+    assert.equal(first.getScreenColumnWidthAt(0), 240);
+    assert.equal(second.getScreenColumnWidthAt(0), 100);
     first.destroy();
     second.destroy();
   });
 
   it("limits standalone table editors to the workspace center", () => {
     const editor = new TableEditor({ table: tableWithData() });
-    expect(editor.getDefaultLocation()).toBe("center");
-    expect(editor.getAllowedLocations()).toEqual(["center"]);
+    assert.equal(editor.getDefaultLocation(), "center");
+    assert.deepEqual(editor.getAllowedLocations(), ["center"]);
     editor.destroy();
   });
 
@@ -126,14 +129,20 @@ describe("table-editor models", () => {
 
     selections[0].destroy();
     selections[0].destroy();
-    expect(cursors[0].isDestroyed()).toBe(true);
-    expect(selections[0].isDestroyed()).toBe(true);
-    expect(removedCursors).toEqual([cursors[0]]);
-    expect(removedSelections).toEqual([selections[0]]);
+    assert.equal(cursors[0].isDestroyed(), true);
+    assert.equal(selections[0].isDestroyed(), true);
+    assert.deepEqual(removedCursors, [cursors[0]]);
+    assert.deepEqual(removedSelections, [selections[0]]);
 
     editor.destroy();
-    expect(cursors.every((cursor) => cursor.isDestroyed())).toBe(true);
-    expect(selections.every((selection) => selection.isDestroyed())).toBe(true);
+    assert.equal(
+      cursors.every((cursor) => cursor.isDestroyed()),
+      true,
+    );
+    assert.equal(
+      selections.every((selection) => selection.isDestroyed()),
+      true,
+    );
   });
 
   it("keeps 50,000-row layout and hit-testing within linear setup bounds", () => {
@@ -145,15 +154,16 @@ describe("table-editor models", () => {
     const setupStart = performance.now();
     const display = new DisplayTable({ table });
     const setupMs = performance.now() - setupStart;
-    expect(setupMs).toBeLessThan(250);
-    expect(display.getScreenRowIndexAtPixelPosition(25_000 * 20 + 1)).toBe(
+    assert.ok(setupMs < 250);
+    assert.equal(
+      display.getScreenRowIndexAtPixelPosition(25_000 * 20 + 1),
       25_000,
     );
 
     const resizeStart = performance.now();
     display.setRowHeightAt(25_000, 36);
-    expect(performance.now() - resizeStart).toBeLessThan(25);
-    expect(display.getScreenRowOffsetAt(25_001)).toBe(25_000 * 20 + 36);
+    assert.ok(performance.now() - resizeStart < 25);
+    assert.equal(display.getScreenRowOffsetAt(25_001), 25_000 * 20 + 36);
     display.destroy();
     table.destroy();
   });
@@ -169,14 +179,15 @@ describe("table-editor models", () => {
     });
     const display = new DisplayTable({ table });
     display.sortBy((left, right) => left[0].localeCompare(right[0]));
-    expect(display.getScreenRows()).toEqual([
+    assert.deepEqual(display.getScreenRows(), [
       ["a", "second"],
       ["b", "first"],
       ["b", "third"],
     ]);
-    expect([0, 1, 2].map((row) => display.screenRowToModelRow(row))).toEqual([
-      1, 0, 2,
-    ]);
+    assert.deepEqual(
+      [0, 1, 2].map((row) => display.screenRowToModelRow(row)),
+      [1, 0, 2],
+    );
     display.destroy();
     table.destroy();
   });
@@ -186,8 +197,8 @@ describe("table-editor models", () => {
     const editor = new TableEditor({ table });
     const display = editor.displayTable;
     editor.destroy();
-    expect(display.isDestroyed()).toBe(true);
-    expect(table.isDestroyed()).toBe(true);
+    assert.equal(display.isDestroyed(), true);
+    assert.equal(table.isDestroyed(), true);
   });
 
   it("supports rectangular clipboard paste and structural editor commands", () => {
@@ -196,15 +207,15 @@ describe("table-editor models", () => {
     editor.setSelectedRange(new Range([0, 0], [2, 2]));
     lumine.clipboard.write("x\ty\nu\tv");
     editor.pasteClipboard();
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["x", "y"],
       ["u", "v"],
     ]);
     editor.setCursorAtScreenPosition([0, 0]);
     editor.insertRowAfter();
     editor.insertColumnAfter();
-    expect(table.getRowCount()).toBe(3);
-    expect(table.getColumnCount()).toBe(3);
+    assert.equal(table.getRowCount(), 3);
+    assert.equal(table.getColumnCount(), 3);
     editor.destroy();
   });
 
@@ -212,10 +223,10 @@ describe("table-editor models", () => {
     const table = tableWithData();
     const display = new DisplayTable({ table });
     const editor = new TableEditor({ table, displayTable: display });
-    expect(table.serialize().deserializer).toBe("table-editor/Table");
-    expect(display.serialize().deserializer).toBe("table-editor/DisplayTable");
-    expect(editor.serialize().deserializer).toBe("table-editor/TableEditor");
-    expect(editor.serialize().version).toBe(2);
+    assert.equal(table.serialize().deserializer, "table-editor/Table");
+    assert.equal(display.serialize().deserializer, "table-editor/DisplayTable");
+    assert.equal(editor.serialize().deserializer, "table-editor/TableEditor");
+    assert.equal(editor.serialize().version, 2);
     editor.destroy();
   });
 });

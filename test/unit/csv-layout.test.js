@@ -3,8 +3,8 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const test = require("node:test");
-const FilePreferences = require("../lib/csv-config");
-const { compactLayout, expandRowHeights } = require("../lib/csv-layout");
+const FilePreferences = require("../../lib/csv-config");
+const { compactLayout, expandRowHeights } = require("../../lib/csv-layout");
 
 test("does not persist default layout slots for a million-row table", () => {
   const preferences = new FilePreferences();

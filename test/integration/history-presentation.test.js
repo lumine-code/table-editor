@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("Table Editor native history and presentation", () => {
@@ -11,12 +13,12 @@ describe("Table Editor native history and presentation", () => {
     const editor = new TableEditor({ table });
     editors.push(editor);
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     table.initializeAfterSetup();
     return { table, editor, view };
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     editors = [];
     const shell = lumine.shell;
     for (const method of [
@@ -25,17 +27,17 @@ describe("Table Editor native history and presentation", () => {
       "openApplication",
       "showItemInFolder",
     ]) {
-      spyOn(shell, method).and.callFake(() => {
+      t.mock.method(shell, method, () => {
         throw Error(`Unexpected shell ${method}`);
       });
     }
-    spyOn(lumine.application, "openWindow").and.callFake(() => {
+    t.mock.method(lumine.application, "openWindow", () => {
       throw Error("Unexpected window");
     });
     const pack = await lumine.packages.activatePackage("table-editor");
     Table = require(path.join(pack.path, "lib", "table"));
     TableEditor = require(path.join(pack.path, "lib", "table-editor"));
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    window.attachToDOM(lumine.workspace.getElement());
   });
 
   afterEach(async () => {
@@ -46,14 +48,14 @@ describe("Table Editor native history and presentation", () => {
   it("restores the descending display order when undoing an applied sort", () => {
     const { table, editor, view } = create();
     editor.sortBy(0, -1);
-    expect(editor.getScreenRows().flat()).toEqual(["d", "c", "b", "a"]);
+    assert.deepEqual(editor.getScreenRows().flat(), ["d", "c", "b", "a"]);
     lumine.commands.dispatch(view, "table-editor:apply-sort");
-    expect(table.getRows().flat()).toEqual(["d", "c", "b", "a"]);
+    assert.deepEqual(table.getRows().flat(), ["d", "c", "b", "a"]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows().flat()).toEqual(["b", "d", "a", "c"]);
-    expect(editor.getScreenRows().flat()).toEqual(["d", "c", "b", "a"]);
+    assert.deepEqual(table.getRows().flat(), ["b", "d", "a", "c"]);
+    assert.deepEqual(editor.getScreenRows().flat(), ["d", "c", "b", "a"]);
     lumine.commands.dispatch(view, "core:redo");
-    expect(table.getRows().flat()).toEqual(["d", "c", "b", "a"]);
+    assert.deepEqual(table.getRows().flat(), ["d", "c", "b", "a"]);
   });
 
   it("does not offer or dispatch mutations on a read-only grid", async () => {
@@ -65,26 +67,25 @@ describe("Table Editor native history and presentation", () => {
       "table-editor:move-row-down",
       "table-editor:apply-sort",
     ]) {
-      expect(lumine.commands.canDispatch(view, name))
-        .withContext(name)
-        .toBe(false);
-      expect(await lumine.commands.dispatch(view, name))
-        .withContext(name)
-        .toBeNull();
+      assert.equal(lumine.commands.canDispatch(view, name), false, name);
+      assert.equal(await lumine.commands.dispatch(view, name), null, name);
     }
-    expect(table.getRows().length).toBe(4);
-    expect(
+    assert.equal(table.getRows().length, 4);
+    assert.deepEqual(
       lumine.keymaps
         .findKeyBindings({ target: view, command: "core:cut" })
         .filter((binding) => binding.selector.startsWith("table-editor")),
-    ).toEqual([]);
-    expect(
+      [],
+    );
+    assert.equal(
       lumine.commands.canDispatch(view, "table-editor:select-to-end-of-table"),
-    ).toBe(true);
+      true,
+    );
     view.removeAttribute("read-only");
-    expect(
+    assert.equal(
       lumine.commands.canDispatch(view, "table-editor:insert-row-before"),
-    ).toBe(true);
+      true,
+    );
   });
 
   for (const kind of ["cell", "column"])
@@ -96,13 +97,13 @@ describe("Table Editor native history and presentation", () => {
       const text = view.editor.getText();
       view.editor.setText("discarded input");
       view.editor.undo();
-      expect(view.editor.getText()).toBe(text);
+      assert.equal(view.editor.getText(), text);
       view.stopEdit();
       open();
       view.editor.redo();
-      expect(view.editor.getText()).toBe(text);
+      assert.equal(view.editor.getText(), text);
       view.editor.undo();
-      expect(view.editor.getText()).toBe(text);
+      assert.equal(view.editor.getText(), text);
     });
 
   for (const kind of ["cell", "column"])
@@ -113,23 +114,24 @@ describe("Table Editor native history and presentation", () => {
       const input = view.editorElement;
       view.editor.setText("uncommitted mutation");
       view.setAttribute("read-only", "");
-      expect(view.editing).toBe(false);
-      expect(view.contains(input)).toBe(false);
+      assert.equal(view.editing, false);
+      assert.equal(view.contains(input), false);
       if (kind === "cell") view.confirmCellEdit();
       else view.confirmColumnEdit();
-      expect(table.getRows().flat()).toEqual(["b", "d", "a", "c"]);
-      expect(table.getColumns()).toEqual(["name"]);
+      assert.deepEqual(table.getRows().flat(), ["b", "d", "a", "c"]);
+      assert.deepEqual(table.getColumns(), ["name"]);
     });
 
   it("does not register file checkout against a cell mini editor", () => {
     const { view } = create();
     view.startCellEdit();
-    expect(
+    assert.equal(
       lumine.commands.canDispatch(
         view.editorElement,
         "editor:checkout-head-revision",
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("restores row height overrides when undoing a nonzero model range deletion", () => {
@@ -137,23 +139,23 @@ describe("Table Editor native history and presentation", () => {
     editor.setRowHeightAt(2, 70);
     editor.setRowHeightAt(3, 90);
     editor.removeRowsInRange([2, 4]);
-    expect(table.getRows().flat()).toEqual(["b", "d"]);
+    assert.deepEqual(table.getRows().flat(), ["b", "d"]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows().flat()).toEqual(["b", "d", "a", "c"]);
-    expect(editor.getRowHeightAt(2)).toBe(70);
-    expect(editor.getRowHeightAt(3)).toBe(90);
+    assert.deepEqual(table.getRows().flat(), ["b", "d", "a", "c"]);
+    assert.equal(editor.getRowHeightAt(2), 70);
+    assert.equal(editor.getRowHeightAt(3), 90);
   });
 
   it("updates the visible column header through rename undo and redo", () => {
     const { table, editor, view } = create();
     editor.getScreenColumn(0).name = "changed";
-    expect(table.getColumns()).toEqual(["changed"]);
+    assert.deepEqual(table.getColumns(), ["changed"]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getColumns()).toEqual(["name"]);
-    expect(editor.getScreenColumn(0).name).toBe("name");
+    assert.deepEqual(table.getColumns(), ["name"]);
+    assert.equal(editor.getScreenColumn(0).name, "name");
     lumine.commands.dispatch(view, "core:redo");
-    expect(table.getColumns()).toEqual(["changed"]);
-    expect(editor.getScreenColumn(0).name).toBe("changed");
+    assert.deepEqual(table.getColumns(), ["changed"]);
+    assert.equal(editor.getScreenColumn(0).name, "changed");
   });
 
   it("fits the selected visible row after sorting", async () => {
@@ -165,7 +167,7 @@ describe("Table Editor native history and presentation", () => {
       3 * view.gridAdapter.getFontMetrics().lineHeight + 6,
     );
     lumine.commands.dispatch(view, "table-editor:fit-row-to-content");
-    expect(editor.getScreenRowHeightAt(0)).toBe(expected);
+    assert.equal(editor.getScreenRowHeightAt(0), expected);
   });
 
   it("keeps ordinary ascending sort undo and selected row deletion consistent", () => {
@@ -173,14 +175,14 @@ describe("Table Editor native history and presentation", () => {
     editor.sortBy(0, 1);
     lumine.commands.dispatch(view, "table-editor:apply-sort");
     lumine.commands.dispatch(view, "core:undo");
-    expect(editor.getScreenRows().flat()).toEqual(["a", "b", "c", "d"]);
+    assert.deepEqual(editor.getScreenRows().flat(), ["a", "b", "c", "d"]);
     editor.setSelectedRange([
       [0, 0],
       [1, 1],
     ]);
     lumine.commands.dispatch(view, "table-editor:delete-row");
-    expect(table.getRows().flat()).toEqual(["b", "d", "c"]);
+    assert.deepEqual(table.getRows().flat(), ["b", "d", "c"]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows().flat()).toEqual(["b", "d", "a", "c"]);
+    assert.deepEqual(table.getRows().flat(), ["b", "d", "a", "c"]);
   });
 });

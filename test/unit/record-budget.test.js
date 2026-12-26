@@ -6,13 +6,13 @@ const os = require("node:os");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { recordBudget, validateRecordText } = require("../lib/record-budget");
+const { recordBudget, validateRecordText } = require("../../lib/record-budget");
 const {
   readDelimitedFile,
   inspectDelimitedFile,
   writeDelimitedFileAtomically,
-} = require("../lib/delimited-io");
-const { CELL_UNITS } = require("../lib/text-budget");
+} = require("../../lib/delimited-io");
+const { CELL_UNITS } = require("../../lib/text-budget");
 const format = {
   delimiter: ",",
   recordDelimiter: "\r\n",

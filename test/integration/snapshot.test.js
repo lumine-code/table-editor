@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,8 +7,7 @@ const path = require("node:path");
 describe("shared table state snapshots", () => {
   let directory;
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    window.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("table-editor");
   });
   afterEach(async () => {
@@ -23,8 +24,8 @@ describe("shared table state snapshots", () => {
   });
 
   it("restores shared standalone data with independent sort, widths and cursors", async () => {
-    const Table = require("../lib/table");
-    const TableEditor = require("../lib/table-editor");
+    const Table = require("../../lib/table");
+    const TableEditor = require("../../lib/table-editor");
     const table = new Table({ columns: ["value"], rows: [["b"], ["a"]] });
     table.initializeAfterSetup();
     const first = new TableEditor({ table });
@@ -42,31 +43,34 @@ describe("shared table state snapshots", () => {
       .activateItem(second, { activatePane: true });
     first.setValueAtPosition([0, 0], "changed");
     const state = JSON.parse(JSON.stringify(await lumine.captureState()));
-    expect(
+    assert.equal(
       Object.keys(state.documentStates["table-editor"].tables).length,
-    ).toBe(1);
+      1,
+    );
     await lumine.deserialize(state);
     const editors = lumine.workspace
       .getPaneItems()
       .filter((item) => item instanceof TableEditor);
-    expect(editors.length).toBe(2);
-    expect(editors[0].table).toBe(editors[1].table);
-    expect(
+    assert.equal(editors.length, 2);
+    assert.equal(editors[0].table, editors[1].table);
+    assert.deepEqual(
       editors.map((item) => item.getScreenColumnWidthAt(0)).sort(),
-    ).toEqual([270, 330]);
-    expect(
+      [270, 330],
+    );
+    assert.deepEqual(
       editors.map((item) => item.getCursorScreenPosition().row).sort(),
-    ).toEqual([0, 1]);
-    expect(editors[0].isModified()).toBe(true);
+      [0, 1],
+    );
+    assert.equal(editors[0].isModified(), true);
     editors[0].setValueAtPosition([0, 0], "next");
-    expect(editors[1].getValueAtPosition([0, 0])).toBe("next");
+    assert.equal(editors[1].getValueAtPosition([0, 0]), "next");
     editors[1].undo();
-    expect(editors[0].getValueAtPosition([0, 0])).toBe("changed");
-    expect(editors[0].isModified()).toBe(true);
+    assert.equal(editors[0].getValueAtPosition([0, 0]), "changed");
+    assert.equal(editors[0].isModified(), true);
   });
 
-  it("saves a restoring file tab with its open intent and layout before the read finishes", async () => {
-    const DelimitedDocument = require("../lib/delimited-document");
+  it("saves a restoring file tab with its open intent and layout before the read finishes", async (t) => {
+    const DelimitedDocument = require("../../lib/delimited-document");
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "table-snapshot-")),
     );
@@ -79,15 +83,17 @@ describe("shared table state snapshots", () => {
     const loadStarted = Promise.withResolvers();
     const readGate = Promise.withResolvers();
     const load = DelimitedDocument.prototype.load;
-    spyOn(DelimitedDocument.prototype, "load").and.callFake(async function (
-      ...args
-    ) {
-      if (this.filePath === filePath) {
-        loadStarted.resolve();
-        await readGate.promise;
-      }
-      return load.apply(this, args);
-    });
+    t.mock.method(
+      DelimitedDocument.prototype,
+      "load",
+      async function (...args) {
+        if (this.filePath === filePath) {
+          loadStarted.resolve();
+          await readGate.promise;
+        }
+        return load.apply(this, args);
+      },
+    );
 
     const item = lumine.deserializers.deserialize({
       deserializer: "table-editor/DelimitedTextEditor",
@@ -106,15 +112,13 @@ describe("shared table state snapshots", () => {
       let state;
       try {
         state = JSON.parse(JSON.stringify(await lumine.captureState()));
-        expect(item.editor).toBeUndefined();
+        assert.equal(item.editor, undefined);
         const items = state.workspace.paneContainers.center.main.root.items;
         const saved = items.find((entry) => entry?.filePath === filePath);
         const preview = items.find((entry) => entry?.filePath === previewPath);
-        expect(saved).toEqual(
-          jasmine.objectContaining({ opened: true, layout }),
-        );
-        expect(preview?.opened).toBe(false);
-        expect(preview?.layout).toBeUndefined();
+        assert.partialDeepStrictEqual(saved, { opened: true, layout });
+        assert.equal(preview?.opened, false);
+        assert.equal(preview?.layout, undefined);
       } finally {
         clearTimeout(releaseBlockedCapture);
       }
@@ -126,13 +130,13 @@ describe("shared table state snapshots", () => {
         .getPaneItems()
         .find((entry) => entry.getPath?.() === filePath);
       await globalThis.conditionPromise(() => restored?.editor);
-      expect(restored.editor.getRows()).toEqual([["first", "1"]]);
-      expect(restored.editor.getScreenColumnWidthAt(0)).toBe(270);
-      expect(restored.editor.getScreenColumns()[0].align).toBe("right");
+      assert.deepEqual(restored.editor.getRows(), [["first", "1"]]);
+      assert.equal(restored.editor.getScreenColumnWidthAt(0), 270);
+      assert.equal(restored.editor.getScreenColumns()[0].align, "right");
       const restoredPreview = lumine.workspace
         .getPaneItems()
         .find((entry) => entry.getPath?.() === previewPath);
-      expect(restoredPreview?.serialize().opened).toBe(false);
+      assert.equal(restoredPreview?.serialize().opened, false);
     } finally {
       readGate.resolve();
     }
@@ -156,9 +160,10 @@ describe("shared table state snapshots", () => {
     const oldDocument = first.document;
     first.editor.setValueAtPosition([0, 0], "unsaved");
     const state = JSON.parse(JSON.stringify(await lumine.captureState()));
-    expect(
+    assert.equal(
       Object.keys(state.documentStates["table-editor"].tables).length,
-    ).toBe(1);
+      1,
+    );
     await lumine.deserialize(state);
     const views = lumine.workspace
       .getPaneItems()
@@ -166,13 +171,13 @@ describe("shared table state snapshots", () => {
     await globalThis.conditionPromise(
       () => views.length === 2 && views.every((item) => item.editor),
     );
-    expect(oldDocument.destroyed).toBe(true);
-    expect(views[0].document).toBe(views[1].document);
-    expect(views[0].editor.table).toBe(views[1].editor.table);
-    expect(views[0].editor.getValueAtPosition([0, 0])).toBe("unsaved");
-    expect(views[0].getFileState()).toBe("modified");
+    assert.equal(oldDocument.destroyed, true);
+    assert.equal(views[0].document, views[1].document);
+    assert.equal(views[0].editor.table, views[1].editor.table);
+    assert.equal(views[0].editor.getValueAtPosition([0, 0]), "unsaved");
+    assert.equal(views[0].getFileState(), "modified");
     await views[0].save();
-    expect(views[1].getFileState()).toBe("unmodified");
-    expect(fs.readFileSync(filePath, "utf8")).toContain("unsaved");
+    assert.equal(views[1].getFileState(), "unmodified");
+    assert.ok(fs.readFileSync(filePath, "utf8").includes("unsaved"));
   });
 });

@@ -1,17 +1,19 @@
+const { beforeEach, describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 // Every package activation in this full suite runs with the OS launchers blocked.
-beforeEach(() => {
+beforeEach((t) => {
   for (const name of [
     "openExternal",
     "openPath",
     "showItemInFolder",
     "openApplication",
   ])
-    spyOn(lumine.shell, name).and.resolveTo();
-  spyOn(lumine.application, "openWindow").and.resolveTo();
+    t.mock.method(lumine.shell, name, async () => {});
+  t.mock.method(lumine.application, "openWindow", async () => {});
 });
 
 describe("Quoted record delimiter detection", () => {
@@ -64,7 +66,7 @@ describe("Quoted record delimiter detection", () => {
       },
     });
     const editor = await item.openTableEditor();
-    expect(editor).not.toBeNull();
+    assert.notEqual(editor, null);
     return { editor, filePath };
   }
 
@@ -72,27 +74,28 @@ describe("Quoted record delimiter detection", () => {
     const text = 'name,note\nAda,"one\r\ntwo"\nBob,plain\n';
     const { editor, filePath } = await openTable(text);
     if (!editor) return;
-    expect(editor.getRows()).toEqual([
+    assert.deepEqual(editor.getRows(), [
       ["Ada", "one\r\ntwo"],
       ["Bob", "plain"],
     ]);
-    expect(item.document.metadata.recordDelimiter).toBe("\n");
+    assert.equal(item.document.metadata.recordDelimiter, "\n");
     await item.save();
-    expect(fs.readFileSync(filePath, "utf8")).toBe(text);
+    assert.equal(fs.readFileSync(filePath, "utf8"), text);
   });
 
   it("keeps CR records when a quoted cell contains LF", async () => {
     const text = 'name,note\rAda,"one\ntwo"\rBob,plain\r';
     const { editor, filePath } = await openTable(text);
     if (!editor) return;
-    expect(editor.getRows()).toEqual([
+    assert.deepEqual(editor.getRows(), [
       ["Ada", "one\ntwo"],
       ["Bob", "plain"],
     ]);
-    expect(item.document.metadata.recordDelimiter).toBe("\r");
+    assert.equal(item.document.metadata.recordDelimiter, "\r");
     await item.save();
     // LF is not this file's record delimiter, so the serializer may drop quotes.
-    expect(fs.readFileSync(filePath, "utf8")).toBe(
+    assert.equal(
+      fs.readFileSync(filePath, "utf8"),
       "name,note\rAda,one\ntwo\rBob,plain\r",
     );
   });
@@ -107,22 +110,26 @@ describe("Quoted record delimiter detection", () => {
       await lumine.fileWatchClient.settlePendingTeardown();
       const { editor, filePath } = await openTable(text, options);
       if (!editor) continue;
-      expect(editor.getRowCount()).toBe(1);
-      expect(item.document.metadata.recordDelimiter).toBe(expected);
+      assert.equal(editor.getRowCount(), 1);
+      assert.equal(item.document.metadata.recordDelimiter, expected);
       await item.save();
-      expect(fs.readFileSync(filePath, "utf8")).toBe(text);
+      assert.equal(fs.readFileSync(filePath, "utf8"), text);
     }
   });
 
   if (process.platform === "win32")
-    it("finishes an atomic save with a temporary reader lock while the UI clock is paused", async () => {
+    it("finishes an atomic save with a temporary reader lock while the UI clock is paused", async (t) => {
       const text = "name,note\r\nAda,ordinary\r\n";
       const { editor, filePath } = await openTable(text);
-      expect(editor.getRowCount()).toBe(1);
-      expect(jasmine.isSpy(window.setTimeout)).toBe(true);
+      assert.equal(editor.getRowCount(), 1);
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      let uiTimerFired = false;
+      window.setTimeout(() => {
+        uiTimerFired = true;
+      }, 0);
       const rename = fs.promises.rename.bind(fs.promises);
       let attempts = 0;
-      spyOn(fs.promises, "rename").and.callFake(async (...args) => {
+      t.mock.method(fs.promises, "rename", async (...args) => {
         if (++attempts === 1)
           throw Object.assign(new Error("Temporary reader lock"), {
             code: "EPERM",
@@ -130,9 +137,10 @@ describe("Quoted record delimiter detection", () => {
         return rename(...args);
       });
       await item.save();
-      expect(attempts).toBeGreaterThan(1);
-      expect(fs.readFileSync(filePath, "utf8")).toBe(text);
-      expect(item.getFileState()).toBe("unmodified");
+      assert.ok(attempts > 1);
+      assert.equal(uiTimerFired, false);
+      assert.equal(fs.readFileSync(filePath, "utf8"), text);
+      assert.equal(item.getFileState(), "unmodified");
     });
 
   it("ignores escaped quotes and embedded newlines before the first record separator", async () => {
@@ -152,13 +160,13 @@ describe("Quoted record delimiter detection", () => {
         header: false,
       });
       if (!editor) continue;
-      expect(editor.getRows()).toEqual([
+      assert.deepEqual(editor.getRows(), [
         [firstCell, "1"],
         ["plain", "2"],
       ]);
-      expect(item.document.metadata.recordDelimiter).toBe("\n");
+      assert.equal(item.document.metadata.recordDelimiter, "\n");
       await item.save();
-      expect(fs.readFileSync(filePath, "utf8")).toBe(text);
+      assert.equal(fs.readFileSync(filePath, "utf8"), text);
     }
   });
 });

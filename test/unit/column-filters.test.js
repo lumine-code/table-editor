@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const ColumnFilters = require("../lib/column-filters");
+const ColumnFilters = require("../../lib/column-filters");
 
 test("combines columns with AND and values within a column with OR", () => {
   const filters = new ColumnFilters();

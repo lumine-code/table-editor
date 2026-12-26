@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const DelimitedTextEditor = require("../lib/csv-editor");
+const DelimitedTextEditor = require("../../lib/csv-editor");
 
 const windows1252File = Buffer.from("name;value\r\ncoffee;\x80", "latin1");
 
@@ -21,24 +23,23 @@ function pollUntil(condition, timeoutMs = 15000) {
 describe("delimited text pane item", () => {
   let directory, filePath, mainModule, workspaceElement;
   let previewReads, fileReadClosures, onFileRead;
-  const invalidEncoding = jasmine.objectContaining({
+  const invalidEncoding = {
     code: "DELIMITED_INVALID_ENCODING",
-  });
+  };
 
-  beforeEach(async () => {
+  let mocks;
+  beforeEach(async (t) => {
+    mocks = t.mock;
     directory = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "table-editor-spec-")),
     );
     filePath = path.join(directory, "sample.csv");
     fs.writeFileSync(filePath, "name;value\r\nalpha;1\r\nbeta;2", "utf8");
-    previewReads = spyOn(
-      DelimitedTextEditor.prototype,
-      "previewCSV",
-    ).and.callThrough();
+    previewReads = t.mock.method(DelimitedTextEditor.prototype, "previewCSV");
     fileReadClosures = [];
     onFileRead = null;
     const createReadStream = fs.createReadStream;
-    spyOn(fs, "createReadStream").and.callFake((readPath, ...args) => {
+    t.mock.method(fs, "createReadStream", (readPath, ...args) => {
       const stream = createReadStream(readPath, ...args);
       if (
         typeof readPath === "string" &&
@@ -57,7 +58,7 @@ describe("delimited text pane item", () => {
     lumine.config.set("table-editor.delimitedText.recordDelimiter", "auto");
     lumine.config.set("table-editor.delimitedText.encoding", "utf8");
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    window.attachToDOM(workspaceElement);
     await lumine.packages.activatePackage("language-text");
     const pkg = await lumine.packages.activatePackage("table-editor");
     mainModule = pkg.mainModule;
@@ -72,7 +73,7 @@ describe("delimited text pane item", () => {
     }
     // Superseded previews can still be reading after the latest preview renders.
     await Promise.allSettled(
-      previewReads.calls.all().map(({ returnValue }) => returnValue),
+      previewReads.mock.calls.map(({ result }) => result),
     );
     await Promise.all(fileReadClosures);
     await lumine.fileWatchClient.settlePendingTeardown();
@@ -95,11 +96,11 @@ describe("delimited text pane item", () => {
     onFileRead = (stream) => {
       onFileRead = null;
       const read = stream._read.bind(stream);
-      const readSpy = spyOn(stream, "_read").and.callFake((size) => {
+      const readSpy = mocks.method(stream, "_read", (size) => {
         entered.resolve({
           stream,
           release() {
-            readSpy.and.callThrough();
+            readSpy.mock.restore();
             if (!stream.destroyed) read(size);
           },
         });
@@ -114,30 +115,34 @@ describe("delimited text pane item", () => {
       form.encodingSelect.popup.element.querySelectorAll(".select-box-option"),
     ).find((entry) => entry.textContent === "Western (Windows 1252)");
     option.click();
-    expect(form.encodingSelect.value).toBe("windows1252");
+    assert.equal(form.encodingSelect.value, "windows1252");
   }
 
-  it("publishes live table dimensions and detected source metadata", async () => {
+  it("publishes live table dimensions and detected source metadata", async (t) => {
     const item = await openTable();
     const findRow = (id) =>
       item
         .getMetadata()
         .flatMap((section) => section.rows)
         .find((row) => row.id === id);
-    expect(findRow("rows").value).toBe(2);
-    expect(findRow("columns").value).toBe(2);
-    expect(findRow("delimiter").value).toBe(";");
-    expect(findRow("record-delimiter").value).toBe("CRLF");
-    const changed = jasmine.createSpy("table metadata changed");
+    assert.equal(findRow("rows").value, 2);
+    assert.equal(findRow("columns").value, 2);
+    assert.equal(findRow("delimiter").value, ";");
+    assert.equal(findRow("record-delimiter").value, "CRLF");
+    const changed = t.mock.fn();
     const lease = item.onDidChangeMetadata(changed);
     try {
       item.editor.addRow(["gamma", "3"]);
-      expect(findRow("rows").value).toBe(3);
-      expect(changed).toHaveBeenCalledWith();
+      assert.equal(findRow("rows").value, 3);
+      assert.ok(
+        changed.mock.calls.some((call) =>
+          require("node:util").isDeepStrictEqual(call.arguments, []),
+        ),
+      );
       lease.dispose();
-      changed.calls.reset();
+      changed.mock.resetCalls();
       item.editor.addRow(["delta", "4"]);
-      expect(changed).not.toHaveBeenCalled();
+      assert.equal(changed.mock.callCount(), 0);
     } finally {
       lease.dispose();
     }
@@ -145,9 +150,9 @@ describe("delimited text pane item", () => {
 
   it("opens configured extensions and leaves unrelated files to the text editor", async () => {
     const item = await openTable();
-    expect(item instanceof DelimitedTextEditor).toBe(true);
-    expect(item.editor.getColumns()).toEqual(["name", "value"]);
-    expect(item.editor.getRows()).toEqual([
+    assert.equal(item instanceof DelimitedTextEditor, true);
+    assert.deepEqual(item.editor.getColumns(), ["name", "value"]);
+    assert.deepEqual(item.editor.getRows(), [
       ["alpha", "1"],
       ["beta", "2"],
     ]);
@@ -155,11 +160,11 @@ describe("delimited text pane item", () => {
     const textPath = path.join(directory, "notes.txt");
     fs.writeFileSync(textPath, "plain text");
     const textItem = await lumine.workspace.open(textPath);
-    expect(lumine.workspace.isTextEditor(textItem)).toBe(true);
+    assert.equal(lumine.workspace.isTextEditor(textItem), true);
   });
 
   it("offers Table Editor as the default without loading a table to build the list", () => {
-    expect(lumine.workspace.getAvailablePathOpeners(filePath)).toEqual([
+    assert.deepEqual(lumine.workspace.getAvailablePathOpeners(filePath), [
       {
         id: "table-editor",
         label: "Table Editor",
@@ -173,8 +178,8 @@ describe("delimited text pane item", () => {
         destinations: ["current", "new-window", "detached-window"],
       },
     ]);
-    expect(lumine.workspace.getPaneItems().length).toBe(0);
-    expect(previewReads).not.toHaveBeenCalled();
+    assert.equal(lumine.workspace.getPaneItems().length, 0);
+    assert.equal(previewReads.mock.callCount(), 0);
   });
 
   it("opens and reuses the explicitly selected view independently of another view of the file", async () => {
@@ -182,14 +187,16 @@ describe("delimited text pane item", () => {
     const text = await lumine.workspace.open(filePath, {
       opener: "text-editor",
     });
-    expect(lumine.workspace.isTextEditor(text)).toBe(true);
-    expect(text).not.toBe(table);
-    expect(
+    assert.equal(lumine.workspace.isTextEditor(text), true);
+    assert.notEqual(text, table);
+    assert.equal(
       await lumine.workspace.open(filePath, { opener: "table-editor" }),
-    ).toBe(table);
-    expect(
+      table,
+    );
+    assert.equal(
       await lumine.workspace.open(filePath, { opener: "text-editor" }),
-    ).toBe(text);
+      text,
+    );
   });
 
   it("keeps delimited-text pane items in the workspace center", async () => {
@@ -197,14 +204,15 @@ describe("delimited text pane item", () => {
     await pollUntil(() => item.editor != null);
     const pane = lumine.workspace.paneForItem(item);
 
-    expect(item.getDefaultLocation()).toBe("center");
-    expect(item.getAllowedLocations()).toEqual(["center"]);
-    expect(item.getIconName).toBeUndefined();
-    expect(pane.getContainer().getLocation()).toBe("center");
-    expect(lumine.workspace.getBottomDock().getPaneItems()).not.toContain(item);
-    expect(
+    assert.equal(item.getDefaultLocation(), "center");
+    assert.deepEqual(item.getAllowedLocations(), ["center"]);
+    assert.equal(item.getIconName, undefined);
+    assert.equal(pane.getContainer().getLocation(), "center");
+    assert.ok(!lumine.workspace.getBottomDock().getPaneItems().includes(item));
+    assert.equal(
       lumine.workspace.getBottomDock().getActivePane().isItemAllowed(item),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("shows parsing settings before opening the table", async () => {
@@ -212,18 +220,20 @@ describe("delimited text pane item", () => {
     const item = await lumine.workspace.open(filePath);
     const element = lumine.views.getView(item);
     await pollUntil(() => element.querySelector("table-editor-form") != null);
-    expect(item.editor).toBeUndefined();
-    expect(element.querySelector("table-editor-preview")).not.toBeNull();
-    expect(
+    assert.equal(item.editor, undefined);
+    assert.notEqual(element.querySelector("table-editor-preview"), null);
+    assert.equal(
       element.querySelector(".table-editor-normalization-warning").hidden,
-    ).toBe(true);
-    expect(
+      true,
+    );
+    assert.equal(
       element.querySelector("table-editor-form").openTextEditorButton,
-    ).toBeUndefined();
-    expect(element.querySelector(".table-editor-remember-choice")).toBeNull();
+      undefined,
+    );
+    assert.equal(element.querySelector(".table-editor-remember-choice"), null);
   });
 
-  it("keeps parsing options available after cancelling a large CSV load", async () => {
+  it("keeps parsing options available after cancelling a large CSV load", async (t) => {
     const value = "x".repeat(1024 * 1024);
     fs.writeFileSync(filePath, `name;value\r\nalpha;${value}`, "utf8");
     lumine.config.set("table-editor.showPreview", true);
@@ -231,10 +241,11 @@ describe("delimited text pane item", () => {
     lumine.config.set("table-editor.delimitedText.largeFileWarningMB", 1);
     const item = await lumine.workspace.open(filePath);
     const pane = lumine.workspace.paneForItem(item);
-    const confirm = spyOn(
+    const confirm = t.mock.method(
       pane.getContainer().getWindow(),
       "confirm",
-    ).and.resolveTo(1);
+      async () => 1,
+    );
     const element = lumine.views.getView(item);
     const form = element.querySelector("table-editor-form");
     await pollUntil(() => !form.openTableEditorButton.disabled);
@@ -244,30 +255,30 @@ describe("delimited text pane item", () => {
     const previewReadCount = fileReadClosures.length;
 
     form.openTableEditorButton.click();
-    expect(await item.openingPromise).toBeNull();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect([...confirm.calls.mostRecent().args[0].buttons]).toEqual([
-      "Load Table",
-      "Cancel",
-    ]);
-    expect(fileReadClosures.length).toBe(previewReadCount);
-    expect(item.document.table).toBeUndefined();
-    expect(element.querySelector("table-editor-progress")).toBeNull();
+    assert.equal(await item.openingPromise, null);
+    assert.equal(confirm.mock.callCount(), 1);
+    assert.deepEqual(
+      [...confirm.mock.calls.at(-1).arguments[0].buttons],
+      ["Load Table", "Cancel"],
+    );
+    assert.equal(fileReadClosures.length, previewReadCount);
+    assert.equal(item.document.table, undefined);
+    assert.equal(element.querySelector("table-editor-progress"), null);
     const remainingForm = element.querySelector("table-editor-form");
-    expect(remainingForm).toBe(form);
-    expect(form.headerInput.checked).toBeFalse();
-    expect(form.openTableEditorButton.disabled).toBeFalse();
+    assert.equal(remainingForm, form);
+    assert.equal(form.headerInput.checked, false);
+    assert.equal(form.openTableEditorButton.disabled, false);
 
     if (remainingForm !== form) return;
-    confirm.and.resolveTo(0);
+    confirm.mock.mockImplementation(async () => 0);
     form.openTableEditorButton.click();
     await item.openingPromise;
-    expect(confirm).toHaveBeenCalledTimes(2);
+    assert.equal(confirm.mock.callCount(), 2);
     const [header, record] = item.editor.getRows();
-    expect(header).toEqual(["name", "value"]);
-    expect(record[0]).toBe("alpha");
-    expect(record[1] === value).toBeTrue();
-    expect(element.querySelector("table-editor-progress")).toBeNull();
+    assert.deepEqual(header, ["name", "value"]);
+    assert.equal(record[0], "alpha");
+    assert.equal(record[1] === value, true);
+    assert.equal(element.querySelector("table-editor-progress"), null);
   });
 
   it("closes superseded and retired preview file streams", async () => {
@@ -283,25 +294,25 @@ describe("delimited text pane item", () => {
     };
     try {
       changeHeader(false);
-      expect(first.stream.destroyed).toBeTrue();
+      assert.equal(first.stream.destroyed, true);
       await pollUntil(() => !form.openTableEditorButton.disabled);
       const rows = form.preview.querySelectorAll("tbody tr");
-      expect(rows.length).toBe(3);
-      expect(rows[0].textContent).toContain("name");
-      expect(form.preview.querySelector(".alert-danger")).toBeNull();
+      assert.equal(rows.length, 3);
+      assert.ok(rows[0].textContent.includes("name"));
+      assert.equal(form.preview.querySelector(".alert-danger"), null);
 
       const lastRead = holdNextFileRead();
       changeHeader(true);
       last = await lastRead;
       await lumine.workspace.paneForItem(item).destroyItem(item, true);
-      expect(last.stream.destroyed).toBeTrue();
+      assert.equal(last.stream.destroyed, true);
     } finally {
       first.release();
       last?.release();
     }
   });
 
-  it("requires a successful encoding preview before opening Windows-1252 bytes", async () => {
+  it("requires a successful encoding preview before opening Windows-1252 bytes", async (t) => {
     fs.writeFileSync(filePath, windows1252File);
     lumine.config.set("table-editor.showPreview", true);
     lumine.config.set("table-editor.delimitedText.encoding", "auto");
@@ -311,46 +322,48 @@ describe("delimited text pane item", () => {
     const alertSelector = "table-editor-preview .alert-danger";
     await pollUntil(() => element.querySelector(alertSelector) != null);
     const form = element.querySelector("table-editor-form");
-    expect(form.openTableEditorButton.disabled).toBe(true);
-    expect(element.querySelector(alertSelector).textContent).toMatch(/UTF-8/i);
-    expect(form.messagesContainer.textContent).toMatch(/choose.+encoding/i);
-    expect(item.document.table).toBeUndefined();
+    assert.equal(form.openTableEditorButton.disabled, true);
+    assert.match(element.querySelector(alertSelector).textContent, /UTF-8/i);
+    assert.match(form.messagesContainer.textContent, /choose.+encoding/i);
+    assert.equal(item.document.table, undefined);
 
     await selectWindows1252(form);
     await pollUntil(() => !form.openTableEditorButton.disabled);
-    expect(form.preview.querySelector("tbody tr").textContent).toContain("€");
+    assert.ok(form.preview.querySelector("tbody tr").textContent.includes("€"));
     form.openTableEditorButton.click();
     await pollUntil(() => item.editor != null);
-    expect(item.editor.getRows()).toEqual([["coffee", "€"]]);
+    assert.deepEqual(item.editor.getRows(), [["coffee", "€"]]);
 
     await item.save();
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
 
     const tableElement = element.querySelector("table-editor");
-    const warning = spyOn(lumine.notifications, "addWarning");
+    const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
     item.editor.setValueAtPosition([0, 1], "😀");
-    await expectAsync(
+    await assert.rejects(
       lumine.commands.dispatch(tableElement, "core:save"),
-    ).toBeRejectedWith(invalidEncoding);
-    expect(warning.calls.count()).toBe(1);
-    const [title, { detail }] = warning.calls.mostRecent().args;
-    expect(title).toBe("Unable to save table");
-    expect(detail).toContain("Windows 1252");
-    expect(item.isModified()).toBe(true);
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+      invalidEncoding,
+    );
+    assert.equal(warning.mock.callCount(), 1);
+    const [title, { detail }] = warning.mock.calls.at(-1).arguments;
+    assert.equal(title, "Unable to save table");
+    assert.ok(detail.includes("Windows 1252"));
+    assert.equal(item.isModified(), true);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
 
     const copyPath = path.join(directory, "copy.csv");
     const existingCopy = Buffer.from("keep this destination\n");
     fs.writeFileSync(copyPath, existingCopy);
-    await expectAsync(item.saveAs(copyPath)).toBeRejectedWith(invalidEncoding);
-    expect(item.getPath()).toBe(filePath);
-    expect(item.isModified()).toBe(true);
-    expect(fs.readFileSync(copyPath)).toEqual(existingCopy);
+    await assert.rejects(item.saveAs(copyPath), invalidEncoding);
+    assert.equal(item.getPath(), filePath);
+    assert.equal(item.isModified(), true);
+    assert.deepEqual(fs.readFileSync(copyPath), existingCopy);
 
     item.editor.setValueAtPosition([0, 1], "€ 2");
     await lumine.commands.dispatch(tableElement, "core:save");
-    expect(item.isModified()).toBe(false);
-    expect(fs.readFileSync(filePath)).toEqual(
+    assert.equal(item.isModified(), false);
+    assert.deepEqual(
+      fs.readFileSync(filePath),
       Buffer.from("name;value\r\ncoffee;\x80 2", "latin1"),
     );
   });
@@ -360,22 +373,24 @@ describe("delimited text pane item", () => {
     item.editor.setScreenColumnOptions(1, { width: 180, align: "right" });
     item.editor.displayTable.setRowHeightAt(1, 48);
     const state = JSON.parse(JSON.stringify(item.serialize()));
-    expect(state.layout.columns).toEqual({ 1: { width: 180, align: "right" } });
-    expect(state.layout.rowHeights).toEqual({ 1: 48 });
+    assert.deepEqual(state.layout.columns, {
+      1: { width: 180, align: "right" },
+    });
+    assert.deepEqual(state.layout.rowHeights, { 1: 48 });
 
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     await pollUntil(() => restored.editor != null);
-    expect(restored.editor.getScreenColumnWidthAt(1)).toBe(180);
-    expect(restored.editor.getScreenColumns()[1].align).toBe("right");
-    expect(restored.editor.getRowHeightAt(1)).toBe(48);
-    expect(Array.isArray(restored.editor.displayTable.rowHeights)).toBe(true);
+    assert.equal(restored.editor.getScreenColumnWidthAt(1), 180);
+    assert.equal(restored.editor.getScreenColumns()[1].align, "right");
+    assert.equal(restored.editor.getRowHeightAt(1), 48);
+    assert.equal(Array.isArray(restored.editor.displayTable.rowHeights), true);
     restored.destroy();
 
     state.layout = { columns: [{}, { width: 210 }], rowHeights: [null, 56] };
     const legacy = mainModule.deserializeDelimitedTextEditor(state);
     await pollUntil(() => legacy.editor != null);
-    expect(legacy.editor.getScreenColumnWidthAt(1)).toBe(210);
-    expect(legacy.editor.getRowHeightAt(1)).toBe(56);
+    assert.equal(legacy.editor.getScreenColumnWidthAt(1), 210);
+    assert.equal(legacy.editor.getRowHeightAt(1), 56);
     legacy.destroy();
   });
 
@@ -385,15 +400,15 @@ describe("delimited text pane item", () => {
     item.editor.setScreenColumnOptions(1, { width: 180, align: "center" });
     item.editor.displayTable.setRowHeightAt(1, 48);
     const state = JSON.parse(JSON.stringify(item.serialize()));
-    expect(state.editor.displayTable.rowHeights).toEqual({ 1: 48 });
+    assert.deepEqual(state.editor.displayTable.rowHeights, { 1: 48 });
 
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     await pollUntil(() => restored.editor != null);
-    expect(restored.editor.getValueAtPosition([0, 1])).toBe("unsaved");
-    expect(restored.editor.getScreenColumnWidthAt(1)).toBe(180);
-    expect(restored.editor.getScreenColumns()[1].align).toBe("center");
-    expect(restored.editor.getRowHeightAt(1)).toBe(48);
-    expect(restored.isModified()).toBe(true);
+    assert.equal(restored.editor.getValueAtPosition([0, 1]), "unsaved");
+    assert.equal(restored.editor.getScreenColumnWidthAt(1), 180);
+    assert.equal(restored.editor.getScreenColumns()[1].align, "center");
+    assert.equal(restored.editor.getRowHeightAt(1), 48);
+    assert.equal(restored.isModified(), true);
     restored.destroy();
   });
 
@@ -414,43 +429,45 @@ describe("delimited text pane item", () => {
     const messages = form.querySelector(".table-editor-messages");
     const warning = form.querySelector(".table-editor-normalization-warning");
 
-    expect(getComputedStyle(form).display).toBe("block");
-    expect(getComputedStyle(grid).display).toBe("grid");
-    expect(getComputedStyle(preview).position).toBe("static");
-    expect(customDelimiter.hidden).toBe(true);
-    expect(behavior.contains(form.commentField)).toBe(true);
-    expect(syntax.contains(form.commentField)).toBe(false);
-    expect(toggles.children.length).toBe(3);
-    expect(getComputedStyle(toggles).display).toBe("flex");
-    expect(form.querySelector("select")).toBeNull();
-    expect(form.querySelectorAll(".select-box[role='combobox']").length).toBe(
+    assert.equal(getComputedStyle(form).display, "block");
+    assert.equal(getComputedStyle(grid).display, "grid");
+    assert.equal(getComputedStyle(preview).position, "static");
+    assert.equal(customDelimiter.hidden, true);
+    assert.equal(behavior.contains(form.commentField), true);
+    assert.equal(syntax.contains(form.commentField), false);
+    assert.equal(toggles.children.length, 3);
+    assert.equal(getComputedStyle(toggles).display, "flex");
+    assert.equal(form.querySelector("select"), null);
+    assert.equal(
+      form.querySelectorAll(".select-box[role='combobox']").length,
       5,
     );
-    expect(form.delimiterSelect.element.getAttribute("aria-label")).toBe(
+    assert.equal(
+      form.delimiterSelect.element.getAttribute("aria-label"),
       "Field Delimiter",
     );
-    expect(
+    assert.ok(
       toggles.compareDocumentPosition(messages) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
+    );
+    assert.ok(
       messages.compareDocumentPosition(warning) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
+    );
+    assert.ok(
       warning.compareDocumentPosition(preview) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    );
 
     await form.delimiterSelect.open();
     const customOption = Array.from(
       form.delimiterSelect.popup.element.querySelectorAll(".select-box-option"),
     ).find((option) => option.textContent === "Custom");
     customOption.click();
-    expect(form.delimiterSelect.value).toBe("custom");
-    expect(form.delimiterSelect.popup).toBeNull();
-    expect(customDelimiter.hidden).toBe(false);
-    expect(form.openTableEditorButton.disabled).toBe(true);
+    assert.equal(form.delimiterSelect.value, "custom");
+    assert.equal(form.delimiterSelect.popup, null);
+    assert.equal(customDelimiter.hidden, false);
+    assert.equal(form.openTableEditorButton.disabled, true);
 
     form.delimiterCustomInput.value = ":";
     form.delimiterCustomInput.dispatchEvent(
@@ -459,16 +476,14 @@ describe("delimited text pane item", () => {
     await pollUntil(() => !form.openTableEditorButton.disabled);
   });
 
-  it("keeps a removed progress view's frame from painting its replacement", async () => {
+  it("keeps a removed progress view's frame from painting its replacement", async (t) => {
     const item = await openTable();
     const element = lumine.views.getView(item);
     const callbacks = [];
-    const frame = spyOn(window, "requestAnimationFrame").and.callFake(
-      (callback) => {
-        callbacks.push(callback);
-        return -callbacks.length;
-      },
-    );
+    const frame = t.mock.method(window, "requestAnimationFrame", (callback) => {
+      callbacks.push(callback);
+      return -callbacks.length;
+    });
     element.ensureProgress();
     const input = {
       getProgress: () => ({ total: 100, length: 50, ratio: 0.5 }),
@@ -477,56 +492,62 @@ describe("delimited text pane item", () => {
     element.lines = 12;
     element.requestProgressUpdate();
     const stale = callbacks.at(-1);
-    expect(element.progressFrame.pending).toBe(true);
+    assert.equal(element.progressFrame.pending, true);
     element.hideProgress();
-    expect(element.progress).toBeNull();
-    expect(element.progressFrame.pending).toBe(false);
+    assert.equal(element.progress, null);
+    assert.equal(element.progressFrame.pending, false);
 
     element.ensureProgress();
-    const paint = spyOn(element.progress, "updateReadData");
+    const paint = t.mock.method(element.progress, "updateReadData", () => {});
     element.input = input;
     element.lines = 26;
     const before = callbacks.length;
     element.requestProgressUpdate();
     element.requestProgressUpdate();
-    frame.and.callThrough();
-    expect(callbacks.length).toBe(before + 1);
+    frame.mock.restore();
+    assert.equal(callbacks.length, before + 1);
     stale(0);
-    expect(paint).not.toHaveBeenCalled();
-    expect(element.progressFrame.pending).toBe(true);
+    assert.equal(paint.mock.callCount(), 0);
+    assert.equal(element.progressFrame.pending, true);
     callbacks.at(-1)(1);
-    expect(paint).toHaveBeenCalledOnceWith(input, 26);
-    expect(element.progressFrame.pending).toBe(false);
+    assert.deepEqual(
+      paint.mock.calls.map((call) => call.arguments),
+      [[input, 26]],
+    );
+    assert.equal(element.progressFrame.pending, false);
   });
 
-  it("reschedules the initial open and the progress paint independently after adoption", () => {
-    const DelimitedTextEditorElement = require("../lib/csv-editor-element");
+  it("reschedules the initial open and the progress paint independently after adoption", (t) => {
+    const DelimitedTextEditorElement = require("../../lib/csv-editor-element");
     const element = new DelimitedTextEditorElement();
     const item = new DelimitedTextEditor({ filePath });
-    const open = spyOn(item, "openIfReady");
+    const open = t.mock.method(item, "openIfReady", () => {});
     const iframe = document.createElement("iframe");
     workspaceElement.appendChild(iframe);
     workspaceElement.appendChild(element);
     try {
       const oldFrames = [];
-      const oldFrame = spyOn(window, "requestAnimationFrame").and.callFake(
+      const oldFrame = t.mock.method(
+        window,
+        "requestAnimationFrame",
         (callback) => {
           oldFrames.push(callback);
           return -oldFrames.length;
         },
       );
       const newFrames = [];
-      const newFrame = spyOn(
+      const newFrame = t.mock.method(
         iframe.contentWindow,
         "requestAnimationFrame",
-      ).and.callFake((callback) => {
-        newFrames.push(callback);
-        return -newFrames.length;
-      });
+        (callback) => {
+          newFrames.push(callback);
+          return -newFrames.length;
+        },
+      );
       element.setModel(item);
       const staleInitial = oldFrames.at(-1);
       element.ensureProgress();
-      const paint = spyOn(element.progress, "updateReadData");
+      const paint = t.mock.method(element.progress, "updateReadData", () => {});
       const input = {
         getProgress: () => ({ total: 100, length: 50, ratio: 0.5 }),
       };
@@ -535,23 +556,26 @@ describe("delimited text pane item", () => {
       element.requestProgressUpdate();
       const staleProgress = oldFrames.at(-1);
       iframe.contentDocument.body.appendChild(element);
-      oldFrame.and.callThrough();
-      newFrame.and.callThrough();
+      oldFrame.mock.restore();
+      newFrame.mock.restore();
 
-      expect(element.ownerDocument).toBe(iframe.contentDocument);
-      expect(staleInitial).not.toBe(staleProgress);
-      expect(element.initialFrame.pending).toBe(true);
-      expect(element.progressFrame.pending).toBe(true);
-      expect(newFrames.length).toBeGreaterThanOrEqual(2);
+      assert.equal(element.ownerDocument, iframe.contentDocument);
+      assert.notEqual(staleInitial, staleProgress);
+      assert.equal(element.initialFrame.pending, true);
+      assert.equal(element.progressFrame.pending, true);
+      assert.ok(newFrames.length >= 2);
       staleInitial(0);
       staleProgress(0);
-      expect(open).not.toHaveBeenCalled();
-      expect(paint).not.toHaveBeenCalled();
+      assert.equal(open.mock.callCount(), 0);
+      assert.equal(paint.mock.callCount(), 0);
       newFrames[0](1);
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(paint).not.toHaveBeenCalled();
+      assert.equal(open.mock.callCount(), 1);
+      assert.equal(paint.mock.callCount(), 0);
       newFrames[1](1);
-      expect(paint).toHaveBeenCalledOnceWith(input, 12);
+      assert.deepEqual(
+        paint.mock.calls.map((call) => call.arguments),
+        [[input, 12]],
+      );
     } finally {
       element.destroy();
       item.destroy();
@@ -564,35 +588,35 @@ describe("delimited text pane item", () => {
     const states = [];
     item.onDidChangeFileState((state) => states.push(state));
     item.editor.setValueAtPosition([0, 1], "changed");
-    expect(item.getFileState()).toBe("modified");
+    assert.equal(item.getFileState(), "modified");
 
     fs.writeFileSync(filePath, "name;value\r\nexternal;9");
     await item.document.handleDiskChange();
-    expect(item.getFileState()).toBe("conflicted");
+    assert.equal(item.getFileState(), "conflicted");
 
     await item.save();
-    expect(item.getFileState()).toBe("unmodified");
-    expect(fs.readFileSync(filePath, "utf8")).toBe(
+    assert.equal(item.getFileState(), "unmodified");
+    assert.equal(
+      fs.readFileSync(filePath, "utf8"),
       "name;value\r\nalpha;changed\r\nbeta;2",
     );
-    expect(states).toEqual(["modified", "conflicted", "unmodified"]);
+    assert.deepEqual(states, ["modified", "conflicted", "unmodified"]);
   });
 
-  it("keeps local edits made before a debounced disk reload starts", async () => {
+  it("keeps local edits made before a debounced disk reload starts", async (t) => {
     const item = await openTable();
     const document = item.document;
     await document.watcher.ready;
-    const load = spyOn(document, "load").and.callThrough();
+    const load = t.mock.method(document, "load");
     await document.handleDiskChange(true);
     item.editor.setValueAtPosition([0, 1], "draft");
-    advanceClock(200);
-    expect(load).not.toHaveBeenCalled();
-    expect(item.getFileState()).toBe("conflicted");
-    expect(item.editor.getRows()[0][1]).toBe("draft");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(load.mock.callCount(), 0);
+    assert.equal(item.getFileState(), "conflicted");
+    assert.equal(item.editor.getRows()[0][1], "draft");
   });
 
-  it("restores unsaved edits made while a shared table was reloading from disk", async () => {
-    jasmine.useRealClock();
+  it("restores unsaved edits made while a shared table was reloading from disk", async (t) => {
     const item = await openTable();
     const document = item.document;
     await document.watcher.ready;
@@ -600,7 +624,7 @@ describe("delimited text pane item", () => {
     const pane = lumine.workspace.paneForItem(item);
     const table = document.table;
     const entered = holdNextFileRead();
-    const load = spyOn(document, "load").and.callThrough();
+    const load = t.mock.method(document, "load");
     try {
       await document.handleDiskChange(true);
       const read = await entered;
@@ -609,10 +633,10 @@ describe("delimited text pane item", () => {
       } finally {
         read.release();
       }
-      await load.calls.mostRecent().returnValue;
-      expect(document.table).toBe(table);
-      expect(item.editor.getRows()[0][1]).toBe("shared draft");
-      expect(item.getFileState()).toBe("conflicted");
+      await load.mock.calls.at(-1).result;
+      assert.equal(document.table, table);
+      assert.equal(item.editor.getRows()[0][1], "shared draft");
+      assert.equal(item.getFileState(), "conflicted");
     } finally {
       copy.destroy();
     }
@@ -624,10 +648,10 @@ describe("delimited text pane item", () => {
     mainModule.restoreSessionState(documents);
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     try {
-      expect(restored.isModified()).toBeTrue();
-      expect(restored.getFileState()).toBe("conflicted");
-      expect(restored.document.table.getRows()[0][1]).toBe("shared draft");
-      expect(fs.readFileSync(filePath, "utf8")).toContain("alpha;1");
+      assert.equal(restored.isModified(), true);
+      assert.equal(restored.getFileState(), "conflicted");
+      assert.equal(restored.document.table.getRows()[0][1], "shared draft");
+      assert.ok(fs.readFileSync(filePath, "utf8").includes("alpha;1"));
     } finally {
       restored.destroy();
     }
@@ -636,22 +660,22 @@ describe("delimited text pane item", () => {
   it("shares file data but not display state between copied pane items", async () => {
     const first = await openTable();
     const second = first.copy();
-    expect(second.document).toBe(first.document);
-    expect(second.editor.table).toBe(first.editor.table);
-    expect(second.editor.displayTable).not.toBe(first.editor.displayTable);
+    assert.equal(second.document, first.document);
+    assert.equal(second.editor.table, first.editor.table);
+    assert.notEqual(second.editor.displayTable, first.editor.displayTable);
     second.editor.setScreenColumnWidthAt(0, 260);
-    expect(first.editor.getScreenColumnWidthAt(0)).not.toBe(260);
+    assert.notEqual(first.editor.getScreenColumnWidthAt(0), 260);
     second.destroy();
   });
 
-  it("copies a loading item without cancelling the accepted source load", async () => {
+  it("copies a loading item without cancelling the accepted source load", async (t) => {
     const original = new DelimitedTextEditor({ filePath });
     let releaseLoad;
     const held = new Promise((resolve) => {
       releaseLoad = resolve;
     });
     const load = original.document.load.bind(original.document);
-    spyOn(original.document, "load").and.callFake(async (...args) => {
+    t.mock.method(original.document, "load", async (...args) => {
       await held;
       return load(...args);
     });
@@ -662,15 +686,15 @@ describe("delimited text pane item", () => {
       const controller = new AbortController();
       const cancelled = original.copy({ signal: controller.signal });
       controller.abort();
-      await expectAsync(cancelled).toBeRejected();
+      await assert.rejects(cancelled);
       releaseLoad();
       await opening;
       copy = await copying;
-      expect(copy.document).toBe(original.document);
-      expect(copy.editor.table).toBe(original.editor.table);
-      expect(original.document.load).toHaveBeenCalledTimes(1);
+      assert.equal(copy.document, original.document);
+      assert.equal(copy.editor.table, original.editor.table);
+      assert.equal(original.document.load.mock.callCount(), 1);
       original.destroy();
-      expect(copy.editor.getRows()).toEqual([
+      assert.deepEqual(copy.editor.getRows(), [
         ["alpha", "1"],
         ["beta", "2"],
       ]);
@@ -681,13 +705,13 @@ describe("delimited text pane item", () => {
     }
   });
 
-  it("keeps a split's queued save on the new URI after Save As", async () => {
+  it("keeps a split's queued save on the new URI after Save As", async (t) => {
     const item = await openTable();
     const copy = await item.copy();
     lumine.workspace.paneForItem(item).splitRight({ items: [copy] });
     const original = fs.readFileSync(filePath, "utf8");
     const target = path.join(directory, "renamed.csv");
-    const changed = jasmine.createSpy("path changed");
+    const changed = t.mock.fn();
     item.onDidChangePath(changed);
     const publication = [];
     item.onDidChangePath(() => {
@@ -696,37 +720,40 @@ describe("delimited text pane item", () => {
         ...lumine.workspace.getPaneItemsForURI(target),
       );
     });
-    const movePreferences = spyOn(
-      mainModule.filePreferences,
-      "move",
-    ).and.callThrough();
-    const reset = spyOn(item.document, "resetWatcher").and.callThrough();
+    const movePreferences = t.mock.method(mainModule.filePreferences, "move");
+    const reset = t.mock.method(item.document, "resetWatcher");
     item.editor.setValueAtPosition([0, 1], "first");
     const saving = item.saveAs(target);
     copy.editor.setValueAtPosition([0, 1], "second");
     await Promise.all([saving, copy.save()]);
 
-    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
-    expect(fs.readFileSync(target, "utf8")).toContain("alpha;second");
-    expect(item.getURI()).toBe(target);
-    expect(copy.getPath()).toBe(target);
-    expect(changed).toHaveBeenCalledOnceWith(target);
-    expect(publication).toEqual([target, item, copy]);
-    expect(movePreferences).toHaveBeenCalledOnceWith(filePath, target);
-    expect(reset).toHaveBeenCalledTimes(2);
-    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([item, copy]);
-    expect(lumine.workspace.getPaneItemsForURI(filePath)).toEqual([]);
+    assert.equal(fs.readFileSync(filePath, "utf8"), original);
+    assert.ok(fs.readFileSync(target, "utf8").includes("alpha;second"));
+    assert.equal(item.getURI(), target);
+    assert.equal(copy.getPath(), target);
+    assert.deepEqual(
+      changed.mock.calls.map((call) => call.arguments),
+      [[target]],
+    );
+    assert.deepEqual(publication, [target, item, copy]);
+    assert.deepEqual(
+      movePreferences.mock.calls.map((call) => call.arguments),
+      [[filePath, target]],
+    );
+    assert.equal(reset.mock.callCount(), 2);
+    assert.deepEqual(lumine.workspace.getPaneItemsForURI(target), [item, copy]);
+    assert.deepEqual(lumine.workspace.getPaneItemsForURI(filePath), []);
     copy.destroy();
-    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([item]);
+    assert.deepEqual(lumine.workspace.getPaneItemsForURI(target), [item]);
   });
 
   it("keeps the original destination after a failed Save As", async () => {
     const item = await openTable();
     const saving = item.saveAs(path.join(directory, "missing", "new.csv"));
     item.editor.setValueAtPosition([0, 1], "second");
-    await Promise.all([expectAsync(saving).toBeRejected(), item.save()]);
-    expect(item.getPath()).toBe(filePath);
-    expect(fs.readFileSync(filePath, "utf8")).toContain("alpha;second");
+    await Promise.all([assert.rejects(saving), item.save()]);
+    assert.equal(item.getPath(), filePath);
+    assert.ok(fs.readFileSync(filePath, "utf8").includes("alpha;second"));
   });
 
   it("finishes a queued save on the selected copy after the last view closes", async () => {
@@ -738,13 +765,12 @@ describe("delimited text pane item", () => {
     const queued = item.save();
     item.destroy();
     await Promise.all([saving, queued]);
-    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
-    expect(fs.readFileSync(target, "utf8")).toContain("alpha;second");
-    expect(lumine.workspace.getPaneItemsForURI(target)).toEqual([]);
+    assert.equal(fs.readFileSync(filePath, "utf8"), original);
+    assert.ok(fs.readFileSync(target, "utf8").includes("alpha;second"));
+    assert.deepEqual(lumine.workspace.getPaneItemsForURI(target), []);
   });
 
-  it("reopens a physically moved table with its unsaved edits and undo history", async () => {
-    jasmine.useRealClock();
+  it("reopens a physically moved table with its unsaved edits and undo history", async (t) => {
     const workspace = lumine.workspace;
     const item = await openTable();
     const document = item.document;
@@ -766,7 +792,7 @@ describe("delimited text pane item", () => {
       fs.renameSync(filePath, target);
       confirmed = [rename];
 
-      const openCompleted = jasmine.createSpy("table open completed");
+      const openCompleted = t.mock.fn();
       opening = workspace.open(target, {
         pane: ownerPane,
         searchAllPanes: true,
@@ -776,38 +802,36 @@ describe("delimited text pane item", () => {
         pane: independentPane,
         activatePane: false,
       });
-      expect(unrelated.getText()).toBe("independent text");
-      expect(openCompleted).not.toHaveBeenCalled();
+      assert.equal(unrelated.getText(), "independent text");
+      assert.equal(openCompleted.mock.callCount(), 0);
     } finally {
       await move.complete(confirmed);
     }
 
-    expect(await opening).toBe(item);
-    expect(item.getPath()).toBe(target);
-    expect(item.getURI()).toBe(target);
-    expect(item.document).toBe(document);
-    expect(document.table).toBe(table);
-    expect(item.editor.getRows()[0][1]).toBe("unsaved");
-    expect(item.getFileState()).toBe("modified");
+    assert.equal(await opening, item);
+    assert.equal(item.getPath(), target);
+    assert.equal(item.getURI(), target);
+    assert.equal(item.document, document);
+    assert.equal(document.table, table);
+    assert.equal(item.editor.getRows()[0][1], "unsaved");
+    assert.equal(item.getFileState(), "modified");
     item.editor.undo();
-    expect(item.editor.getRows()[0][1]).toBe("1");
+    assert.equal(item.editor.getRows()[0][1], "1");
     item.editor.redo();
-    expect(item.editor.getRows()[0][1]).toBe("unsaved");
-    expect(fs.existsSync(filePath)).toBeFalse();
-    expect(fs.readFileSync(target, "utf8")).toBe(originalContents);
+    assert.equal(item.editor.getRows()[0][1], "unsaved");
+    assert.equal(fs.existsSync(filePath), false);
+    assert.equal(fs.readFileSync(target, "utf8"), originalContents);
   });
 
   it("reconciles an external edit arriving just after its own save", async () => {
-    jasmine.useRealClock();
     const item = await openTable();
     await item.save();
     fs.writeFileSync(filePath, "name;value\r\noutside;7");
     await pollUntil(() => item.editor.getRows()[0][0] === "outside");
-    expect(item.getFileState()).toBe("unmodified");
+    assert.equal(item.getFileState(), "unmodified");
   });
 
-  it("protects an undecodable source while saving the validated table to a new path", async () => {
-    jasmine.useRealClock();
+  it("protects an undecodable source while saving the validated table to a new path", async (t) => {
     const item = await openTable();
     const table = item.document.table;
     await item.document.watcher.ready;
@@ -817,57 +841,57 @@ describe("delimited text pane item", () => {
     fs.writeFileSync(filePath, windows1252File);
     await pollUntil(() => element.querySelector(alertSelector) != null);
     const form = element.querySelector("table-editor-form");
-    expect(form.messagesContainer.textContent).toMatch(/UTF-8/i);
-    expect(item.document.table).toBe(table);
-    expect(table.getRows()).toEqual([
+    assert.match(form.messagesContainer.textContent, /UTF-8/i);
+    assert.equal(item.document.table, table);
+    assert.deepEqual(table.getRows(), [
       ["alpha", "1"],
       ["beta", "2"],
     ]);
-    expect(item.serialize().encodingReadError).toMatch(/UTF-8/i);
+    assert.match(item.serialize().encodingReadError, /UTF-8/i);
 
     item.editor.setValueAtPosition([0, 1], "edited ✓");
-    expect(item.isModified()).toBe(true);
-    await expectAsync(item.save()).toBeRejectedWith(invalidEncoding);
+    assert.equal(item.isModified(), true);
+    await assert.rejects(item.save(), invalidEncoding);
     const sourceAlias = `${directory}${path.sep}.${path.sep}sample.csv`;
-    await expectAsync(item.saveAs(sourceAlias)).toBeRejectedWith(
-      invalidEncoding,
-    );
+    await assert.rejects(item.saveAs(sourceAlias), invalidEncoding);
     const sourceHardLink = path.join(directory, "source-alias.csv");
     fs.linkSync(filePath, sourceHardLink);
     try {
-      await expectAsync(item.saveAs(sourceHardLink)).toBeRejectedWith(
-        invalidEncoding,
-      );
-      expect(fs.readFileSync(sourceHardLink)).toEqual(windows1252File);
+      await assert.rejects(item.saveAs(sourceHardLink), invalidEncoding);
+      assert.deepEqual(fs.readFileSync(sourceHardLink), windows1252File);
     } finally {
       fs.unlinkSync(sourceHardLink);
     }
-    expect(item.getPath()).toBe(filePath);
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    assert.equal(item.getPath(), filePath);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
 
     const copyPath = path.join(directory, "copy.csv");
     const copyText = "name;value\r\nalpha;edited ✓\r\nbeta;2";
     fs.writeFileSync(copyPath, "existing distinct destination\n");
     const pane = lumine.workspace.paneForItem(item);
-    spyOn(pane.getContainer().getWindow(), "showSaveDialog").and.resolveTo({
-      filePath: copyPath,
-    });
+    t.mock.method(
+      pane.getContainer().getWindow(),
+      "showSaveDialog",
+      async () => ({
+        filePath: copyPath,
+      }),
+    );
     await lumine.commands.dispatch(form, "core:save-as");
-    expect(item.getPath()).toBe(copyPath);
-    expect(element.querySelector("table-editor")).not.toBeNull();
-    expect(element.querySelector("table-editor-form")).toBeNull();
-    expect(item.document.table).toBe(table);
-    expect(item.isModified()).toBe(false);
-    expect(item.serialize().encodingReadError).toBeUndefined();
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
-    expect(fs.readFileSync(copyPath, "utf8")).toBe(copyText);
-    expect(fs.readdirSync(directory).sort()).toEqual([
+    assert.equal(item.getPath(), copyPath);
+    assert.notEqual(element.querySelector("table-editor"), null);
+    assert.equal(element.querySelector("table-editor-form"), null);
+    assert.equal(item.document.table, table);
+    assert.equal(item.isModified(), false);
+    assert.equal(item.serialize().encodingReadError, undefined);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
+    assert.equal(fs.readFileSync(copyPath, "utf8"), copyText);
+    assert.deepEqual(fs.readdirSync(directory).sort(), [
       "copy.csv",
       "sample.csv",
     ]);
 
     const source = await lumine.workspace.open(filePath);
-    expect(source).not.toBe(item);
+    assert.notEqual(source, item);
     const sourceElement = lumine.views.getView(source);
     await pollUntil(() => sourceElement.querySelector(alertSelector) != null);
     const sourceForm = sourceElement.querySelector("table-editor-form");
@@ -875,27 +899,26 @@ describe("delimited text pane item", () => {
     await pollUntil(() => !sourceForm.openTableEditorButton.disabled);
     sourceForm.openTableEditorButton.click();
     await pollUntil(() => source.editor != null);
-    expect(source.editor.getRows()).toEqual([["coffee", "€"]]);
+    assert.deepEqual(source.editor.getRows(), [["coffee", "€"]]);
     await source.save();
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
-    expect(fs.readFileSync(copyPath, "utf8")).toBe(copyText);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
+    assert.equal(fs.readFileSync(copyPath, "utf8"), copyText);
   });
 
   it("preserves pending edits across a failed encoding check and session restore", async () => {
-    jasmine.useRealClock();
     const item = await openTable();
     await item.document.watcher.ready;
     item.editor.setValueAtPosition([1, 1], "edited before the disk change");
 
     fs.writeFileSync(filePath, windows1252File);
     await pollUntil(() => item.getFileState() === "conflicted");
-    await expectAsync(item.save()).toBeRejectedWith(invalidEncoding);
-    expect(item.isModified()).toBe(true);
-    expect(fs.readFileSync(filePath)).toEqual(windows1252File);
+    await assert.rejects(item.save(), invalidEncoding);
+    assert.equal(item.isModified(), true);
+    assert.deepEqual(fs.readFileSync(filePath), windows1252File);
 
     const state = item.serialize();
-    expect(state.metadata.encodingValidated).toBe(true);
-    expect(state.encodingReadError).toMatch(/UTF-8/i);
+    assert.equal(state.metadata.encodingValidated, true);
+    assert.match(state.encodingReadError, /UTF-8/i);
     const documents = mainModule.serializeSessionState();
     const pane = lumine.workspace.paneForItem(item);
     pane.removeItem(item, false);
@@ -907,27 +930,26 @@ describe("delimited text pane item", () => {
     mainModule.restoreSessionState(documents);
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     try {
-      expect(restored.openingPromise).toBeFalsy();
-      expect(restored.isModified()).toBe(true);
-      expect(restored.document.table.getRows()).toEqual([
+      assert.ok(!restored.openingPromise);
+      assert.equal(restored.isModified(), true);
+      assert.deepEqual(restored.document.table.getRows(), [
         ["alpha", "1"],
         ["beta", "edited before the disk change"],
       ]);
-      expect(restored.serialize()).toEqual(
-        jasmine.objectContaining({
-          tableId: state.tableId,
-          opened: true,
-          encodingReadError: state.encodingReadError,
-          metadata: state.metadata,
-        }),
-      );
-      await expectAsync(restored.save()).toBeRejectedWith(invalidEncoding);
+      assert.partialDeepStrictEqual(restored.serialize(), {
+        tableId: state.tableId,
+        opened: true,
+        encodingReadError: state.encodingReadError,
+        metadata: state.metadata,
+      });
+      await assert.rejects(restored.save(), invalidEncoding);
       await restored.saveAs(copyPath);
-      expect(restored.editor).toBeDefined();
-      expect(fs.readFileSync(copyPath, "utf8")).toBe(
+      assert.notEqual(restored.editor, undefined);
+      assert.equal(
+        fs.readFileSync(copyPath, "utf8"),
         "name;value\r\nalpha;1\r\nbeta;edited before the disk change",
       );
-      expect(fs.readFileSync(filePath, "utf8")).toBe(newSource);
+      assert.equal(fs.readFileSync(filePath, "utf8"), newSource);
     } finally {
       restored.destroy();
     }
@@ -937,14 +959,14 @@ describe("delimited text pane item", () => {
     const item = await openTable();
     item.editor.setValueAtPosition([1, 0], "dirty");
     const state = item.serialize();
-    expect(state.deserializer).toBe("table-editor/DelimitedTextEditor");
-    expect(state.version).toBe(2);
-    expect(state.editor.deserializer).toBe("table-editor/TableEditor");
-    expect(state.editor.displayTable.tableId).toBe(item.editor.table.id);
+    assert.equal(state.deserializer, "table-editor/DelimitedTextEditor");
+    assert.equal(state.version, 2);
+    assert.equal(state.editor.deserializer, "table-editor/TableEditor");
+    assert.equal(state.editor.displayTable.tableId, item.editor.table.id);
     const documents = mainModule.serializeSessionState();
-    expect(documents.tables[state.tableId].modified).toBe(true);
-    expect(state.metadata.stats).toBeUndefined();
-    expect(Array.isArray(state.metadata.bom)).toBe(true);
+    assert.equal(documents.tables[state.tableId].modified, true);
+    assert.equal(state.metadata.stats, undefined);
+    assert.equal(Array.isArray(state.metadata.bom), true);
 
     const pane = lumine.workspace.paneForItem(item);
     pane.removeItem(item, false);
@@ -952,7 +974,7 @@ describe("delimited text pane item", () => {
     mainModule.restoreSessionState(documents);
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     await pollUntil(() => restored.editor != null);
-    expect(restored.getFileState()).toBe("modified");
+    assert.equal(restored.getFileState(), "modified");
     restored.destroy();
   });
 
@@ -960,7 +982,7 @@ describe("delimited text pane item", () => {
     fs.writeFileSync(filePath, "name;value\r\ncoffee;\uFFFD");
     const item = await openTable();
     const state = item.serialize();
-    expect(state.metadata.encodingValidated).toBe(true);
+    assert.equal(state.metadata.encodingValidated, true);
     delete state.metadata.encodingValidated;
     const documents = mainModule.serializeSessionState();
     const pane = lumine.workspace.paneForItem(item);
@@ -979,14 +1001,12 @@ describe("delimited text pane item", () => {
     const restored = mainModule.deserializeDelimitedTextEditor(state);
     try {
       await pollUntil(() => restored.editor != null);
-      expect(restored.editor.getRows()).toEqual([["coffee", "\uFFFD"]]);
-      await expectAsync(restored.save()).toBeRejectedWith(invalidEncoding);
-      await expectAsync(restored.saveAs(copyPath)).toBeRejectedWith(
-        invalidEncoding,
-      );
-      expect(restored.getPath()).toBe(filePath);
-      expect(fs.readFileSync(filePath)).toEqual(windows1252File);
-      expect(fs.readFileSync(copyPath)).toEqual(copyBytes);
+      assert.deepEqual(restored.editor.getRows(), [["coffee", "\uFFFD"]]);
+      await assert.rejects(restored.save(), invalidEncoding);
+      await assert.rejects(restored.saveAs(copyPath), invalidEncoding);
+      assert.equal(restored.getPath(), filePath);
+      assert.deepEqual(fs.readFileSync(filePath), windows1252File);
+      assert.deepEqual(fs.readFileSync(copyPath), copyBytes);
     } finally {
       restored.destroy();
     }
@@ -1008,10 +1028,10 @@ describe("delimited text pane item", () => {
       frames: 20,
       description: "the virtual table render",
     });
-    expect(tableElement.querySelectorAll("table-editor-cell").length).toBe(0);
-    expect(tableElement.querySelector(".canvas-grid-canvas")).not.toBeNull();
-    expect(tableElement.querySelector(".canvas-grid-overlay")).not.toBeNull();
-    expect(item.editor.getRowCount()).toBe(500);
+    assert.equal(tableElement.querySelectorAll("table-editor-cell").length, 0);
+    assert.notEqual(tableElement.querySelector(".canvas-grid-canvas"), null);
+    assert.notEqual(tableElement.querySelector(".canvas-grid-overlay"), null);
+    assert.equal(item.editor.getRowCount(), 500);
   });
 
   it("tears down the grid adapter with its pane item", async () => {
@@ -1025,10 +1045,10 @@ describe("delimited text pane item", () => {
     pane.removeItem(item, false);
     item.destroy();
 
-    expect(adapter.destroyed).toBe(true);
-    expect(grid.destroyed).toBe(true);
-    expect(tableElement.isDestroyed()).toBe(true);
-    expect(tableElement.isConnected).toBe(false);
+    assert.equal(adapter.destroyed, true);
+    assert.equal(grid.destroyed, true);
+    assert.equal(tableElement.isDestroyed(), true);
+    assert.equal(tableElement.isConnected, false);
   });
 
   it("opens the cell editor after a complete double-click gesture", async () => {
@@ -1067,12 +1087,13 @@ describe("delimited text pane item", () => {
     }
     dispatchMouse("dblclick", 0);
 
-    expect(grid.dragging).toBe(false);
-    expect(tableElement.isEditing()).toBe(true);
-    expect(tableElement.editorElement.matches("lumine-text-editor[mini]")).toBe(
+    assert.equal(grid.dragging, false);
+    assert.equal(tableElement.isEditing(), true);
+    assert.equal(
+      tableElement.editorElement.matches("lumine-text-editor[mini]"),
       true,
     );
-    expect(tableElement.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(tableElement.editor.getGrammar().scopeName, "text.plain");
   });
 
   it("falls back to Plain Text until a column grammar becomes available", async () => {
@@ -1084,13 +1105,13 @@ describe("delimited text pane item", () => {
     item.editor.getScreenColumn(0).grammarScope = "source.json";
 
     tableElement.startCellEdit();
-    expect(tableElement.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(tableElement.editor.getGrammar().scopeName, "text.plain");
 
     await lumine.packages.activatePackage("language-json");
     await pollUntil(
       () => tableElement.editor.getGrammar().scopeName === "source.json",
     );
-    expect(tableElement.editor.getGrammar().scopeName).toBe("source.json");
+    assert.equal(tableElement.editor.getGrammar().scopeName, "source.json");
   });
 
   it("keeps the original anchor while extending a selection up and left", async () => {
@@ -1108,14 +1129,14 @@ describe("delimited text pane item", () => {
     grid.extendSelection({ zone: "body", row: 2, column: 2 }, false);
     grid.extendSelection({ zone: "body", row: 1, column: 1 }, false);
 
-    expect(grid.normalizedSelections()).toEqual([
+    assert.deepEqual(grid.normalizedSelections(), [
       { r0: 1, c0: 1, r1: 3, c1: 3 },
     ]);
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [1, 1],
       [4, 4],
     ]);
-    expect(item.editor.getCursorScreenPosition().serialize()).toEqual([1, 1]);
+    assert.deepEqual(item.editor.getCursorScreenPosition().serialize(), [1, 1]);
   });
 
   it("replaces every previous model selection when a new gesture starts", async () => {
@@ -1127,11 +1148,11 @@ describe("delimited text pane item", () => {
 
     grid.startSelection({ zone: "body", row: 0, column: 0 });
     grid.startSelection({ zone: "body", row: 1, column: 1 }, true);
-    expect(item.editor.getSelections().length).toBe(2);
+    assert.equal(item.editor.getSelections().length, 2);
 
     grid.startSelection({ zone: "body", row: 0, column: 1 });
-    expect(item.editor.getSelections().length).toBe(1);
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.equal(item.editor.getSelections().length, 1);
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [0, 1],
       [1, 2],
     ]);
@@ -1146,26 +1167,26 @@ describe("delimited text pane item", () => {
     grid.startSelection({ zone: "body", row: 1, column: 1 });
 
     lumine.commands.dispatch(grid.element, "core:select-up");
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [0, 1],
       [2, 2],
     ]);
-    expect(item.editor.getCursorScreenPosition().serialize()).toEqual([0, 1]);
+    assert.deepEqual(item.editor.getCursorScreenPosition().serialize(), [0, 1]);
 
     lumine.commands.dispatch(grid.element, "core:select-left");
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [0, 0],
       [2, 2],
     ]);
-    expect(item.editor.getCursorScreenPosition().serialize()).toEqual([0, 0]);
+    assert.deepEqual(item.editor.getCursorScreenPosition().serialize(), [0, 0]);
 
     lumine.commands.dispatch(grid.element, "core:select-right");
     lumine.commands.dispatch(grid.element, "core:select-down");
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [1, 1],
       [2, 2],
     ]);
-    expect(item.editor.getCursorScreenPosition().serialize()).toEqual([1, 1]);
+    assert.deepEqual(item.editor.getCursorScreenPosition().serialize(), [1, 1]);
   });
 
   it("synchronizes canvas selections, variable row sizes, and context zones", async () => {
@@ -1178,14 +1199,14 @@ describe("delimited text pane item", () => {
 
     grid.startSelection({ zone: "body", row: 0, column: 0 });
     grid.extendSelection({ zone: "body", row: 1, column: 1 });
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [0, 0],
       [2, 2],
     ]);
-    expect(item.editor.getCursorScreenPosition().serialize()).toEqual([1, 1]);
+    assert.deepEqual(item.editor.getCursorScreenPosition().serialize(), [1, 1]);
 
     grid.setRowSize(1, 36);
-    expect(item.editor.getScreenRowHeightAt(1)).toBe(36);
+    assert.equal(item.editor.getScreenRowHeightAt(1), 36);
 
     const row = grid.getRowRect(0);
     grid.element.dispatchEvent(
@@ -1195,8 +1216,8 @@ describe("delimited text pane item", () => {
         clientY: row.top + 4,
       }),
     );
-    expect(tableElement.dataset.contextZone).toBe("row");
-    expect(tableElement.contextMenuRow).toBe(0);
+    assert.equal(tableElement.dataset.contextZone, "row");
+    assert.equal(tableElement.contextMenuRow, 0);
   });
 
   it("fits cells through the public grid measurement facade", async () => {
@@ -1215,8 +1236,8 @@ describe("delimited text pane item", () => {
     await tableElement.fitColumnToContent(0);
     await tableElement.fitRowToContent(0);
 
-    expect(item.editor.getScreenColumnWidthAt(0)).toBeGreaterThan(initialWidth);
-    expect(item.editor.getScreenRowHeightAt(0)).toBeGreaterThan(initialHeight);
+    assert.ok(item.editor.getScreenColumnWidthAt(0) > initialWidth);
+    assert.ok(item.editor.getScreenRowHeightAt(0) > initialHeight);
   });
 
   it("updates both resize axes when read-only changes", async () => {
@@ -1226,12 +1247,12 @@ describe("delimited text pane item", () => {
       .querySelector("table-editor");
 
     tableElement.setAttribute("read-only", "");
-    expect(tableElement.grid.setResizable()).toEqual({
+    assert.deepEqual(tableElement.grid.setResizable(), {
       columns: false,
       rows: false,
     });
     tableElement.removeAttribute("read-only");
-    expect(tableElement.grid.setResizable()).toEqual({
+    assert.deepEqual(tableElement.grid.setResizable(), {
       columns: true,
       rows: true,
     });
@@ -1244,22 +1265,22 @@ describe("delimited text pane item", () => {
       .querySelector("table-editor");
     const grid = tableElement.grid;
     grid.startSelection({ zone: "column", row: 0, column: 1 });
-    expect(item.editor.getSelectedRange().serialize()).toEqual([
+    assert.deepEqual(item.editor.getSelectedRange().serialize(), [
       [0, 1],
       [2, 2],
     ]);
-    expect(item.editor.order).toBeUndefined();
+    assert.equal(item.editor.order, undefined);
 
-    expect(grid.requestSort(0, "cycle", "alt-click")).toBe(true);
-    expect(item.editor.order).toBe(0);
-    expect(item.editor.direction).toBe(1);
+    assert.equal(grid.requestSort(0, "cycle", "alt-click"), true);
+    assert.equal(item.editor.order, 0);
+    assert.equal(item.editor.direction, 1);
 
     tableElement.setContextMenuTarget({ zone: "column", row: 0, column: 1 });
     lumine.commands.dispatch(tableElement, "table-editor:sort-descending");
-    expect(item.editor.order).toBe(1);
-    expect(item.editor.direction).toBe(-1);
+    assert.equal(item.editor.order, 1);
+    assert.equal(item.editor.direction, -1);
     lumine.commands.dispatch(tableElement, "table-editor:clear-sort");
-    expect(item.editor.order).toBeNull();
+    assert.equal(item.editor.order, null);
   });
 
   it("keeps gutter numbers attached to model rows while sorting", async () => {
@@ -1270,16 +1291,16 @@ describe("delimited text pane item", () => {
     const rowLabel = (screenRow) =>
       tableElement.gridAdapter.rowLabel(screenRow);
 
-    expect([rowLabel(0), rowLabel(1)]).toEqual([1, 2]);
+    assert.deepEqual([rowLabel(0), rowLabel(1)], [1, 2]);
     item.editor.sortBy(0, -1);
-    expect(item.editor.getScreenRows().map((row) => row[0])).toEqual([
-      "beta",
-      "alpha",
-    ]);
-    expect([rowLabel(0), rowLabel(1)]).toEqual([2, 1]);
+    assert.deepEqual(
+      item.editor.getScreenRows().map((row) => row[0]),
+      ["beta", "alpha"],
+    );
+    assert.deepEqual([rowLabel(0), rowLabel(1)], [2, 1]);
 
     item.editor.applySort();
-    expect([rowLabel(0), rowLabel(1)]).toEqual([1, 2]);
+    assert.deepEqual([rowLabel(0), rowLabel(1)], [1, 2]);
   });
 
   it("dispatches clipboard and history commands once from the canvas surface", async () => {
@@ -1292,17 +1313,18 @@ describe("delimited text pane item", () => {
     grid.extendSelection({ zone: "body", row: 1, column: 1 });
 
     lumine.commands.dispatch(grid.element, "core:copy");
-    expect(lumine.clipboard.read().replace(/\r\n/g, "\n")).toBe(
+    assert.equal(
+      lumine.clipboard.read().replace(/\r\n/g, "\n"),
       "alpha\t1\nbeta\t2",
     );
     lumine.clipboard.write("changed");
     lumine.commands.dispatch(grid.element, "core:paste");
-    expect(item.editor.getRows()).toEqual([
+    assert.deepEqual(item.editor.getRows(), [
       ["changed", "changed"],
       ["changed", "changed"],
     ]);
     lumine.commands.dispatch(grid.element, "core:undo");
-    expect(item.editor.getRows()).toEqual([
+    assert.deepEqual(item.editor.getRows(), [
       ["alpha", "1"],
       ["beta", "2"],
     ]);
@@ -1325,12 +1347,12 @@ describe("delimited text pane item", () => {
       }),
     );
 
-    expect(tableElement.isEditing()).toBe(true);
-    expect(tableElement.editingKind).toBe("column");
-    expect(tableElement.editor.getGrammar().scopeName).toBe("text.plain");
+    assert.equal(tableElement.isEditing(), true);
+    assert.equal(tableElement.editingKind, "column");
+    assert.equal(tableElement.editor.getGrammar().scopeName, "text.plain");
     tableElement.editor.setText("renamed");
     lumine.commands.dispatch(tableElement.editorElement, "core:confirm");
-    expect(item.editor.getScreenColumn(0).name).toBe("renamed");
+    assert.equal(item.editor.getScreenColumn(0).name, "renamed");
   });
 
   it("does not expose a partial table when parsing fails", async () => {
@@ -1338,7 +1360,7 @@ describe("delimited text pane item", () => {
     const item = await lumine.workspace.open(filePath);
     const element = lumine.views.getView(item);
     await pollUntil(() => element.querySelector(".alert-danger") != null);
-    expect(item.editor).toBeUndefined();
-    expect(item.document.table).toBeUndefined();
+    assert.equal(item.editor, undefined);
+    assert.equal(item.document.table, undefined);
   });
 });

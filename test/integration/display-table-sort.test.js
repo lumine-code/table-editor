@@ -1,4 +1,6 @@
 "use strict";
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 
 const path = require("node:path");
 
@@ -27,7 +29,9 @@ function sortedRows(rows, direction) {
 describe("Table Editor display sorting", () => {
   let Table, TableEditor, editors;
 
-  beforeEach(async () => {
+  let mocks;
+  beforeEach(async (t) => {
+    mocks = t.mock;
     const pack = await lumine.packages.activatePackage("table-editor");
     Table = require(path.join(pack.path, "lib", "table"));
     TableEditor = require(path.join(pack.path, "lib", "table-editor"));
@@ -58,9 +62,9 @@ describe("Table Editor display sorting", () => {
     // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Chromium DOM Worker.
     const NativeWorker = window.Worker;
     const workers = [];
-    spyOn(window, "Worker").and.callFake(function (...args) {
+    mocks.method(window, "Worker", function (...args) {
       const worker = new NativeWorker(...args);
-      spyOn(worker, "terminate").and.callThrough();
+      mocks.method(worker, "terminate");
       workers.push(worker);
       onCreate?.(worker);
       return worker;
@@ -75,39 +79,39 @@ describe("Table Editor display sorting", () => {
         editor.getScreenRow(1) === expected[1],
       "the sorted row order to publish",
     );
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(expected));
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(expected));
     for (const screenRow of [0, 1, 237, expected.length - 1]) {
       const modelRow = editor.screenRowToModelRow(screenRow);
-      expect(editor.getRow(modelRow)).toBe(expected[screenRow]);
-      expect(editor.modelRowToScreenRow(modelRow)).toBe(screenRow);
+      assert.equal(editor.getRow(modelRow), expected[screenRow]);
+      assert.equal(editor.modelRowToScreenRow(modelRow), screenRow);
     }
   }
 
   it("keeps small sorts synchronous", () => {
     const { editor, table } = create(20);
-    expect(editor.sortBy("key", -1)).toBe(true);
+    assert.equal(editor.sortBy("key", -1), true);
     const expected = sortedRows(table.getRows(), -1);
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(expected));
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(expected));
   });
 
   it("publishes stable locale and numeric order from grid sort commands", async () => {
     const { editor, table } = create();
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     const original = table.getRows().slice();
     const ascending = sortedRows(original, 1);
     const descending = sortedRows(original, -1);
 
     lumine.commands.dispatch(view, "table-editor:sort-ascending");
-    expect(editor.getScreenRow(0)).toBe(original[0]);
+    assert.equal(editor.getScreenRow(0), original[0]);
     await waitForOrder(editor, ascending);
-    expect(await view.grid.rowAt(0)).toBe(ascending[0]);
+    assert.equal(await view.grid.rowAt(0), ascending[0]);
 
     lumine.commands.dispatch(view, "table-editor:sort-descending");
     await waitForOrder(editor, descending);
-    expect(await view.grid.rowAt(0)).toBe(descending[0]);
-    expect(rowIds(table.getRows())).toEqual(rowIds(original));
-    expect(table.isModified()).toBe(false);
+    assert.equal(await view.grid.rowAt(0), descending[0]);
+    assert.deepEqual(rowIds(table.getRows()), rowIds(original));
+    assert.equal(table.isModified(), false);
   });
 
   it("recalculates the requested order after an edit and row insertion", async () => {
@@ -119,11 +123,11 @@ describe("Table Editor display sorting", () => {
     const inserted = table.addRowAt(0, ["zzzz100", "inserted"]);
     const expected = sortedRows(table.getRows(), -1);
 
-    expect(editor.getScreenRowCount()).toBe(rowCount + 1);
-    expect(table.getValueAtPosition([11, 0])).toBe("zzzz20");
-    expect(expected[0]).toBe(inserted);
-    expect(await ascending).toBe(false);
-    expect(await descending).toBe(false);
+    assert.equal(editor.getScreenRowCount(), rowCount + 1);
+    assert.equal(table.getValueAtPosition([11, 0]), "zzzz20");
+    assert.equal(expected[0], inserted);
+    assert.equal(await ascending, false);
+    assert.equal(await descending, false);
     await waitForOrder(editor, expected);
   });
 
@@ -138,15 +142,16 @@ describe("Table Editor display sorting", () => {
     const selected = editor.getLastSelection().getValue();
     const active = editor.getCursorValue();
 
-    expect(await sort).toBe(true);
+    assert.equal(await sort, true);
     await waitForOrder(editor, sortedRows(table.getRows(), 1));
 
-    expect(editor.getCursorValue()).toBe(active);
-    expect(editor.getCursorPosition().row).toBe(18);
+    assert.equal(editor.getCursorValue(), active);
+    assert.equal(editor.getCursorPosition().row, 18);
     const remapped = editor
       .getSelections()
       .flatMap((selection) => selection.getValue());
-    expect(remapped.sort((left, right) => left[1] - right[1])).toEqual(
+    assert.deepEqual(
+      remapped.sort((left, right) => left[1] - right[1]),
       selected,
     );
   });
@@ -155,39 +160,41 @@ describe("Table Editor display sorting", () => {
     const { editor, table } = create();
     const workers = observeWorkers();
 
-    expect(await editor.sortBy(0, 1)).toBe(true);
-    expect(await editor.sortBy(0, -1)).toBe(true);
-    expect(workers.length).toBe(1);
-    expect(workers[0].terminate).not.toHaveBeenCalled();
+    assert.equal(await editor.sortBy(0, 1), true);
+    assert.equal(await editor.sortBy(0, -1), true);
+    assert.equal(workers.length, 1);
+    assert.ok(!(workers[0].terminate.mock.callCount() > 0));
 
     const ascending = editor.sortBy(0, 1);
-    expect(editor.resetSort()).toBe(true);
-    expect(await ascending).toBe(false);
-    expect(editor.getScreenRow(0)).toBe(table.getRow(0));
-    expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    assert.equal(editor.resetSort(), true);
+    assert.equal(await ascending, false);
+    assert.equal(editor.getScreenRow(0), table.getRow(0));
+    assert.equal(workers[0].terminate.mock.callCount(), 1);
 
-    expect(await editor.sortBy(0, -1)).toBe(true);
-    expect(workers.length).toBe(2);
-    advanceClock(14_999);
-    expect(workers[1].terminate).not.toHaveBeenCalled();
-    advanceClock(1);
-    expect(workers[1].terminate).toHaveBeenCalledTimes(1);
+    const clock = mocks.timers;
+    clock.enable({ apis: ["setTimeout"] });
+    assert.equal(await editor.sortBy(0, -1), true);
+    assert.equal(workers.length, 2);
+    clock.tick(14_999);
+    assert.ok(!(workers[1].terminate.mock.callCount() > 0));
+    clock.tick(1);
+    assert.equal(workers[1].terminate.mock.callCount(), 1);
 
     const pending = editor.sortBy(0, 1);
     await Promise.resolve();
-    expect(workers.length).toBe(3);
+    assert.equal(workers.length, 3);
     editor.destroy();
-    expect(await pending).toBe(false);
-    expect(workers[2].terminate).toHaveBeenCalledTimes(1);
+    assert.equal(await pending, false);
+    assert.equal(workers[2].terminate.mock.callCount(), 1);
   });
 
-  it("keeps the published order after a worker error and accepts a retry", async () => {
+  it("keeps the published order after a worker error and accepts a retry", async (t) => {
     const { editor, table } = create();
     const workers = observeWorkers();
     const ascending = sortedRows(table.getRows(), 1);
     const descending = sortedRows(table.getRows(), -1);
-    expect(await editor.sortBy(0, 1)).toBe(true);
-    const report = spyOn(lumine.notifications, "addError");
+    assert.equal(await editor.sortBy(0, 1), true);
+    const report = t.mock.method(lumine.notifications, "addError", () => {});
 
     const failed = editor.sortBy(0, -1);
     await Promise.resolve();
@@ -198,63 +205,81 @@ describe("Table Editor display sorting", () => {
         cancelable: true,
       }),
     );
-    expect(await failed).toBe(false);
-    expect(report).toHaveBeenCalledOnceWith("Unable to sort table rows", {
-      detail: "worker unavailable",
-      dismissable: true,
-    });
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(ascending));
+    assert.equal(await failed, false);
+    assert.deepEqual(
+      report.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "Unable to sort table rows",
+          {
+            detail: "worker unavailable",
+            dismissable: true,
+          },
+        ],
+      ],
+    );
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(ascending));
 
-    expect(await editor.sortBy(0, -1)).toBe(true);
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(descending));
-    expect(workers.length).toBe(2);
+    assert.equal(await editor.sortBy(0, -1), true);
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(descending));
+    assert.equal(workers.length, 2);
   });
 
-  it("retires an unreadable Chromium worker reply without applying its order", async () => {
+  it("retires an unreadable Chromium worker reply without applying its order", async (t) => {
     const { editor, table } = create();
     const workers = observeWorkers();
     const sourceOrder = rowIds(table.getRows());
     const ascending = sortedRows(table.getRows(), 1);
     const descending = sortedRows(table.getRows(), -1);
-    expect(await editor.sortBy(0, 1)).toBe(true);
-    const report = spyOn(lumine.notifications, "addError");
+    assert.equal(await editor.sortBy(0, 1), true);
+    const report = t.mock.method(lumine.notifications, "addError", () => {});
     const worker = workers[0];
-    const send = spyOn(worker, "postMessage");
+    const send = t.mock.method(worker, "postMessage", () => {});
 
     const failed = editor.sortBy(0, -1);
     const apply = editor.applySort();
     await Promise.resolve();
-    expect(send).toHaveBeenCalledTimes(1);
+    assert.equal(send.mock.callCount(), 1);
     worker.dispatchEvent(new MessageEvent("messageerror"));
     await Promise.resolve();
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-    expect(report).toHaveBeenCalledOnceWith("Unable to sort table rows", {
-      detail: "Unable to read the table sort worker result",
-      dismissable: true,
-    });
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(ascending));
-    expect(rowIds(table.getRows())).toEqual(sourceOrder);
-    expect(table.isModified()).toBeFalse();
+    assert.equal(worker.terminate.mock.callCount(), 1);
+    assert.deepEqual(
+      report.mock.calls.map((call) => call.arguments),
+      [
+        [
+          "Unable to sort table rows",
+          {
+            detail: "Unable to read the table sort worker result",
+            dismissable: true,
+          },
+        ],
+      ],
+    );
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(ascending));
+    assert.deepEqual(rowIds(table.getRows()), sourceOrder);
+    assert.equal(table.isModified(), false);
 
     const retry = editor.sortBy(0, -1);
-    expect(await failed).toBe(false);
-    expect(await apply).toBe(false);
-    expect(await retry).toBe(true);
-    expect(workers.length).toBe(2);
-    expect(rowIds(editor.getScreenRows())).toEqual(rowIds(descending));
+    assert.equal(await failed, false);
+    assert.equal(await apply, false);
+    assert.equal(await retry, true);
+    assert.equal(workers.length, 2);
+    assert.deepEqual(rowIds(editor.getScreenRows()), rowIds(descending));
   });
 
-  it("cancels worker jobs when the package deactivates", async () => {
+  it("cancels worker jobs when the package deactivates", async (t) => {
     const { editor, table } = create();
-    const workers = observeWorkers((worker) => spyOn(worker, "postMessage"));
+    const workers = observeWorkers((worker) =>
+      t.mock.method(worker, "postMessage", () => {}),
+    );
     const sort = editor.sortBy(0, 1);
     await Promise.resolve();
-    expect(workers[0].postMessage).toHaveBeenCalledTimes(1);
+    assert.equal(workers[0].postMessage.mock.callCount(), 1);
 
     await lumine.packages.deactivatePackage("table-editor");
-    expect(await sort).toBe(false);
-    expect(editor.getScreenRow(0)).toBe(table.getRow(0));
-    expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+    assert.equal(await sort, false);
+    assert.equal(editor.getScreenRow(0), table.getRow(0));
+    assert.equal(workers[0].terminate.mock.callCount(), 1);
   });
 
   it("applies a finished index once and leaves an intervening edit in source order", async () => {
@@ -264,46 +289,47 @@ describe("Table Editor display sorting", () => {
     const canceledApply = editor.applySort();
     editor.setValueAtScreenPosition([10, 0], "zzzz20");
 
-    expect(await canceledSort).toBe(false);
-    expect(await canceledApply).toBe(false);
-    expect(rowIds(table.getRows())).toEqual(original);
-    expect(table.getValueAtPosition([10, 0])).toBe("zzzz20");
+    assert.equal(await canceledSort, false);
+    assert.equal(await canceledApply, false);
+    assert.deepEqual(rowIds(table.getRows()), original);
+    assert.equal(table.getValueAtPosition([10, 0]), "zzzz20");
 
     const sort = editor.sortBy(0, -1);
     const apply = editor.applySort();
     const expected = rowIds(sortedRows(table.getRows(), -1));
-    expect(await sort).toBe(true);
-    expect(await apply).toBe(true);
-    expect(rowIds(table.getRows())).toEqual(expected);
-    expect(editor.order).toBeNull();
+    assert.equal(await sort, true);
+    assert.equal(await apply, true);
+    assert.deepEqual(rowIds(table.getRows()), expected);
+    assert.equal(editor.order, null);
     table.undo();
-    expect(rowIds(table.getRows())).toEqual(original);
-    expect(table.getValueAtPosition([10, 0])).toBe("zzzz20");
+    assert.deepEqual(rowIds(table.getRows()), original);
+    assert.equal(table.getValueAtPosition([10, 0]), "zzzz20");
   });
 
   it("keeps the pending sort in the view when it becomes read-only before apply", async () => {
     const { editor, table } = create();
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     const original = rowIds(table.getRows());
     const expected = sortedRows(table.getRows(), 1);
 
     lumine.commands.dispatch(view, "table-editor:sort-ascending");
-    expect(lumine.commands.canDispatch(view, "table-editor:apply-sort")).toBe(
+    assert.equal(
+      lumine.commands.canDispatch(view, "table-editor:apply-sort"),
       true,
     );
     lumine.commands.dispatch(view, "table-editor:apply-sort");
     view.setAttribute("read-only", "");
 
     await waitForOrder(editor, expected);
-    expect(rowIds(table.getRows())).toEqual(original);
-    expect(table.isModified()).toBe(false);
+    assert.deepEqual(rowIds(table.getRows()), original);
+    assert.equal(table.isModified(), false);
   });
 
   it("commits an open cell edit to its original target after the selection splits", async () => {
     const { editor, table } = create();
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     const sort = editor.sortBy(0, 1);
     editor.setSelectedRange([
       [17, 1],
@@ -312,10 +338,10 @@ describe("Table Editor display sorting", () => {
     editor.getLastCursor().setPosition([18, 1], false);
     view.startCellEdit("edited");
 
-    expect(await sort).toBe(true);
-    expect(editor.getSelections().length).toBe(2);
+    assert.equal(await sort, true);
+    assert.equal(editor.getSelections().length, 2);
     lumine.commands.dispatch(view.editorElement, "core:confirm");
-    expect(table.getValueAtPosition([17, 1])).toBe(17);
-    expect(table.getValueAtPosition([18, 1])).toBe("edited");
+    assert.equal(table.getValueAtPosition([17, 1]), 17);
+    assert.equal(table.getValueAtPosition([18, 1]), "edited");
   });
 });

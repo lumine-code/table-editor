@@ -34,22 +34,15 @@ module.exports = [
     },
   },
   {
-    files: ["spec/**", "**/*-spec.js"],
+    files: ["test/integration/**"],
     languageOptions: {
       globals: {
-        ...globals.jasmine,
-        advanceClock: "readonly",
         conditionPromise: "readonly",
-        emitterEventPromise: "readonly",
+        waitForFrames: "readonly",
         flushMicrotasks: "readonly",
         timeoutPromise: "readonly",
-        waitForFrames: "readonly",
+        emitterEventPromise: "readonly",
       },
-    },
-    rules: {
-      "n/no-missing-require": "off",
-      "n/no-unpublished-require": "off",
-      "n/no-extraneous-require": "off",
     },
   },
   prettier,

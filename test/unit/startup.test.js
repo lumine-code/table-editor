@@ -19,7 +19,7 @@ test("keeps delimited documents and IO unloaded when only ordinary files are ope
     },
   };
   try {
-    const main = require("../lib/main");
+    const main = require("../../lib/main");
     main.initialize({
       workspaceState: {
         get: (_key, fallback) => fallback,
@@ -49,7 +49,7 @@ test("keeps delimited documents and IO unloaded when only ordinary files are ope
       "csv-editor.js",
     ]) {
       assert.equal(
-        require.cache[path.resolve(__dirname, "..", "lib", filename)],
+        require.cache[path.resolve(__dirname, "../..", "lib", filename)],
         undefined,
         `${filename} should load only when a table file is used`,
       );

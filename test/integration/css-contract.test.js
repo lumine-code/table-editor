@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 
@@ -12,7 +14,7 @@ describe("Table Editor cell-input CSS roles", () => {
   let stylesheet, table, editor, element;
   beforeEach(() => {
     stylesheet = lumine.styles.addStyleSheet(
-      fs.readFileSync(path.join(__dirname, "../styles/main.css"), "utf8"),
+      fs.readFileSync(path.join(__dirname, "../../styles/main.css"), "utf8"),
       { priority: 1000 },
     );
     table = document.createElement("table-editor");
@@ -30,7 +32,7 @@ describe("Table Editor cell-input CSS roles", () => {
     element.dataset.row = "1";
     element.dataset.column = "2";
     table.appendChild(element);
-    jasmine.attachToDOM(table);
+    window.attachToDOM(table);
   });
   afterEach(() => {
     editor.destroy();
@@ -39,17 +41,21 @@ describe("Table Editor cell-input CSS roles", () => {
 
   it("uses the accent pair rather than a diagnostic hue for the focused cell label", () => {
     element.classList.add("is-focused");
-    expect(getComputedStyle(element).borderTopColor).toBe("rgb(10, 20, 30)");
+    assert.equal(getComputedStyle(element).borderTopColor, "rgb(10, 20, 30)");
     const label = getComputedStyle(element, "::before");
-    expect(label.backgroundColor).toBe("rgb(40, 50, 60)");
-    expect(label.color).toBe("rgb(220, 230, 240)");
+    assert.equal(label.backgroundColor, "rgb(40, 50, 60)");
+    assert.equal(label.color, "rgb(220, 230, 240)");
   });
 
   it("keeps an unfocused coordinate label readable on both light and dark fills", () => {
-    expect(rgb(getComputedStyle(element, "::before").color)).toEqual([0, 0, 0]);
+    assert.deepEqual(
+      rgb(getComputedStyle(element, "::before").color),
+      [0, 0, 0],
+    );
     table.style.setProperty("--base-border-color", "rgb(20, 20, 20)");
-    expect(rgb(getComputedStyle(element, "::before").color)).toEqual([
-      255, 255, 255,
-    ]);
+    assert.deepEqual(
+      rgb(getComputedStyle(element, "::before").color),
+      [255, 255, 255],
+    );
   });
 });

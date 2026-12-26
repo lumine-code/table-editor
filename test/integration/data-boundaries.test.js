@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -10,7 +12,7 @@ describe("Table Editor actual data boundaries", () => {
     const editor = new TableEditor({ table });
     models.push(editor);
     const view = lumine.views.getView(editor);
-    jasmine.attachToDOM(view);
+    window.attachToDOM(view);
     table.initializeAfterSetup();
     return { table, editor, view };
   }
@@ -44,9 +46,9 @@ describe("Table Editor actual data boundaries", () => {
       fs.mkdtempSync(path.join(temporaryRoot, "table-data-boundary-")),
     );
     await lumine.packages.activatePackage("table-editor");
-    Table = require("../lib/table");
-    TableEditor = require("../lib/table-editor");
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    Table = require("../../lib/table");
+    TableEditor = require("../../lib/table-editor");
+    window.attachToDOM(lumine.views.getView(lumine.workspace));
   });
   afterEach(async () => {
     for (const item of models) if (!item.isDestroyed()) item.destroy();
@@ -66,10 +68,10 @@ describe("Table Editor actual data boundaries", () => {
     const { table, view } = model([["keep", "value"]]);
     view.setAttribute("read-only", "");
     lumine.commands.dispatch(view, "core:delete");
-    expect(table.getRows()).toEqual([["keep", "value"]]);
-    expect(table.isModified()).toBe(false);
+    assert.deepEqual(table.getRows(), [["keep", "value"]]);
+    assert.equal(table.isModified(), false);
   });
-  it("copies newline, tab and quote cells as a rectangular spreadsheet text payload", () => {
+  it("copies newline, tab and quote cells as a rectangular spreadsheet text payload", (testContext) => {
     const rows = [
       ["one\ntwo", 'a"b'],
       ["one\ttwo", "plain"],
@@ -80,9 +82,13 @@ describe("Table Editor actual data boundaries", () => {
       [2, 2],
     ]);
     let copied;
-    spyOn(lumine.clipboard, "write").and.callFake((text) => (copied = text));
+    testContext.mock.method(
+      lumine.clipboard,
+      "write",
+      (text) => (copied = text),
+    );
     lumine.commands.dispatch(view, "core:copy");
-    expect(parse(copied, { delimiter: "\t" })).toEqual(rows);
+    assert.deepEqual(parse(copied, { delimiter: "\t" }), rows);
   });
   it("deletes the originally selected separated rows in one undoable command", () => {
     const rows = Array.from({ length: 6 }, (_, index) => [
@@ -101,9 +107,9 @@ describe("Table Editor actual data boundaries", () => {
       ],
     ]);
     lumine.commands.dispatch(view, "table-editor:delete-row");
-    expect(table.getRows()).toEqual([rows[0], rows[2], rows[4], rows[5]]);
+    assert.deepEqual(table.getRows(), [rows[0], rows[2], rows[4], rows[5]]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows()).toEqual(rows);
+    assert.deepEqual(table.getRows(), rows);
   });
   it("undoes sorted row deletion using numeric model indices", () => {
     const rows = Array.from({ length: 12 }, (_, index) => [
@@ -121,13 +127,14 @@ describe("Table Editor actual data boundaries", () => {
       [2, 2],
     ]);
     lumine.commands.dispatch(view, "table-editor:delete-row");
-    expect(table.getRows()).toEqual(
+    assert.deepEqual(
+      table.getRows(),
       rows.filter((_, index) => index !== 2 && index !== 10),
     );
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows()).toEqual(rows);
+    assert.deepEqual(table.getRows(), rows);
   });
-  it("keeps an edit made during an actual atomic save marked as unsaved", async () => {
+  it("keeps an edit made during an actual atomic save marked as unsaved", async (testContext) => {
     const filePath = path.join(directory, "save.csv");
     fs.writeFileSync(filePath, "initial,value\n");
     const item = await openFile(filePath);
@@ -136,7 +143,7 @@ describe("Table Editor actual data boundaries", () => {
     let release, entered;
     const arrival = new Promise((resolve) => (entered = resolve));
     const held = new Promise((resolve) => (release = resolve));
-    spyOn(fs.promises, "rename").and.callFake(async (...args) => {
+    testContext.mock.method(fs.promises, "rename", async (...args) => {
       entered();
       await held;
       return rename(...args);
@@ -149,11 +156,11 @@ describe("Table Editor actual data boundaries", () => {
       release();
       await saving;
     }
-    expect(fs.readFileSync(filePath, "utf8")).toBe("saved,value\n");
-    expect(item.isModified()).toBe(true);
-    expect(item.getFileState()).toBe("modified");
+    assert.equal(fs.readFileSync(filePath, "utf8"), "saved,value\n");
+    assert.equal(item.isModified(), true);
+    assert.equal(item.getFileState(), "modified");
   });
-  it("moves an open CSV after its atomic replacement, keeping later edits and undo", async () => {
+  it("moves an open CSV after its atomic replacement, keeping later edits and undo", async (testContext) => {
     const source = path.join(directory, "source.csv");
     const target = path.join(directory, "moved.csv");
     const independentPath = path.join(directory, "independent.csv");
@@ -167,7 +174,7 @@ describe("Table Editor actual data boundaries", () => {
     const replacement = Promise.withResolvers();
     const release = Promise.withResolvers();
     const order = [];
-    spyOn(fs.promises, "rename").and.callFake(async (from, to) => {
+    testContext.mock.method(fs.promises, "rename", async (from, to) => {
       if (to === source) {
         replacement.resolve();
         await release.promise;
@@ -184,26 +191,27 @@ describe("Table Editor actual data boundaries", () => {
       moving = moveFile(source, target, () => order.push("move"));
       independent.editor.setValueAtPosition([0, 0], "independent");
       await independent.save();
-      expect(fs.readFileSync(independentPath, "utf8")).toBe(
+      assert.equal(
+        fs.readFileSync(independentPath, "utf8"),
         "independent,value\n",
       );
     } finally {
       release.resolve();
       await Promise.all([saving, moving]);
     }
-    expect(order).toEqual(["replace", "move"]);
-    expect(fs.existsSync(source)).toBeFalse();
-    expect(fs.readFileSync(target, "utf8")).toBe("saved,value\n");
-    expect(item.getPath()).toBe(target);
-    expect(item.document).toBe(document);
-    expect(document.table).toBe(table);
-    expect(item.editor.getRows()[0][0]).toBe("unsaved");
-    expect(item.getFileState()).toBe("modified");
+    assert.deepEqual(order, ["replace", "move"]);
+    assert.equal(fs.existsSync(source), false);
+    assert.equal(fs.readFileSync(target, "utf8"), "saved,value\n");
+    assert.equal(item.getPath(), target);
+    assert.equal(item.document, document);
+    assert.equal(document.table, table);
+    assert.equal(item.editor.getRows()[0][0], "unsaved");
+    assert.equal(item.getFileState(), "modified");
     item.editor.undo();
-    expect(item.editor.getRows()[0][0]).toBe("saved");
-    expect(item.isModified()).toBeFalse();
+    assert.equal(item.editor.getRows()[0][0], "saved");
+    assert.equal(item.isModified(), false);
   });
-  it("releases a blocked file move and permits retry after an atomic save fails", async () => {
+  it("releases a blocked file move and permits retry after an atomic save fails", async (testContext) => {
     const source = path.join(directory, "source.csv");
     const target = path.join(directory, "moved.csv");
     fs.writeFileSync(source, "initial,value\n");
@@ -215,7 +223,7 @@ describe("Table Editor actual data boundaries", () => {
       code: "EIO",
     });
     let attempts = 0;
-    spyOn(fs.promises, "rename").and.callFake(async (from, to) => {
+    testContext.mock.method(fs.promises, "rename", async (from, to) => {
       if (to === source && ++attempts === 1) {
         replacement.resolve();
         await release.promise;
@@ -224,44 +232,45 @@ describe("Table Editor actual data boundaries", () => {
       return rename(from, to);
     });
     item.editor.setValueAtPosition([0, 0], "saved");
-    const saveFailure = expectAsync(item.save()).toBeRejectedWith(failure);
+    const saveFailure = assert.rejects(item.save(), (error) =>
+      require("node:util").isDeepStrictEqual(error, failure),
+    );
     const planned = { oldPath: source, newPath: target };
     const workspace = lumine.workspace;
     let moveFailure, busyFailure;
     try {
       await replacement.promise;
-      moveFailure = expectAsync(
+      moveFailure = assert.rejects(
         workspace.beginFileMove([planned]).ready,
-      ).toBeRejectedWith(failure);
-      busyFailure = expectAsync(item.save()).toBeRejectedWith(
-        jasmine.objectContaining({
-          message: "Wait for the file move to finish before saving the table.",
-        }),
+        (error) => require("node:util").isDeepStrictEqual(error, failure),
       );
+      busyFailure = assert.rejects(item.save(), {
+        message: "Wait for the file move to finish before saving the table.",
+      });
     } finally {
       release.resolve();
       await Promise.all([saveFailure, moveFailure, busyFailure]);
       await workspace.whenFileMovesSettled();
     }
-    expect(fs.readdirSync(directory)).toEqual(["source.csv"]);
-    expect(fs.readFileSync(source, "utf8")).toBe("initial,value\n");
-    expect(item.isModified()).toBeTrue();
+    assert.deepEqual(fs.readdirSync(directory), ["source.csv"]);
+    assert.equal(fs.readFileSync(source, "utf8"), "initial,value\n");
+    assert.equal(item.isModified(), true);
 
     await item.save();
     await moveFile(source, target);
-    expect(item.getPath()).toBe(target);
-    expect(fs.existsSync(source)).toBeFalse();
-    expect(fs.readFileSync(target, "utf8")).toBe("saved,value\n");
+    assert.equal(item.getPath(), target);
+    assert.equal(fs.existsSync(source), false);
+    assert.equal(fs.readFileSync(target, "utf8"), "saved,value\n");
   });
-  it("pastes through the actual Core asynchronous clipboard read contract", async () => {
+  it("pastes through the actual Core asynchronous clipboard read contract", async (testContext) => {
     const { table, view } = model([["initial", "value"]]);
-    spyOn(lumine.clipboard, "read").and.returnValue(
+    testContext.mock.method(lumine.clipboard, "read", () =>
       Promise.resolve("pasted\tsecond"),
     );
     await lumine.commands.dispatch(view, "core:paste");
-    expect(table.getRows()).toEqual([["pasted", "second"]]);
+    assert.deepEqual(table.getRows(), [["pasted", "second"]]);
   });
-  it("copies separated ranges with one native write and complete current Core metadata", async () => {
+  it("copies separated ranges with one native write and complete current Core metadata", async (testContext) => {
     const { editor, view } = model([
       ["one", "value"],
       ["two", "value"],
@@ -276,21 +285,21 @@ describe("Table Editor actual data boundaries", () => {
         [2, 2],
       ],
     ]);
-    spyOn(lumine.clipboard, "read").and.returnValue(
+    testContext.mock.method(lumine.clipboard, "read", () =>
       Promise.resolve("unrelated"),
     );
-    const write = spyOn(lumine.clipboard, "write").and.returnValue(
+    const write = testContext.mock.method(lumine.clipboard, "write", () =>
       Promise.resolve(),
     );
     await lumine.commands.dispatch(view, "core:copy");
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(write.calls.mostRecent().args[0]).toBe("one\nvalue");
-    expect(write.calls.mostRecent().args[1].values).toEqual([
+    assert.equal(write.mock.callCount(), 1);
+    assert.equal(write.mock.calls.at(-1).arguments[0], "one\nvalue");
+    assert.deepEqual(write.mock.calls.at(-1).arguments[1].values, [
       [["one"]],
       [["value"]],
     ]);
   });
-  it("parses quoted spreadsheet text without splitting cells and permits one undo", async () => {
+  it("parses quoted spreadsheet text without splitting cells and permits one undo", async (testContext) => {
     const { table, editor, view } = model([
       ["", ""],
       ["", ""],
@@ -299,43 +308,41 @@ describe("Table Editor actual data boundaries", () => {
       [0, 0],
       [2, 2],
     ]);
-    spyOn(lumine.clipboard, "read").and.returnValue(
+    testContext.mock.method(lumine.clipboard, "read", () =>
       Promise.resolve('"one\ntwo"\t"a""b"\n"one\ttwo"\tplain'),
     );
     await lumine.commands.dispatch(view, "core:paste");
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["one\ntwo", 'a"b'],
       ["one\ttwo", "plain"],
     ]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["", ""],
       ["", ""],
     ]);
   });
-  it("declines a pending clipboard read after the target selection changes", async () => {
+  it("declines a pending clipboard read after the target selection changes", async (testContext) => {
     const { table, editor, view } = model([["one", "two"]]);
     let release;
-    spyOn(lumine.clipboard, "read").and.returnValue(
-      new Promise((resolve) => (release = resolve)),
-    );
+    const pendingResponse = new Promise((resolve) => (release = resolve));
+    testContext.mock.method(lumine.clipboard, "read", () => pendingResponse);
     const pasting = lumine.commands.dispatch(view, "core:paste");
     editor.setCursorAtScreenPosition([0, 1]);
     release("late");
     await pasting;
-    expect(table.getRows()).toEqual([["one", "two"]]);
+    assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
-  it("declines an accepted clipboard read if its actual view becomes readonly", async () => {
+  it("declines an accepted clipboard read if its actual view becomes readonly", async (testContext) => {
     const { table, view } = model([["one", "two"]]);
     let release;
-    spyOn(lumine.clipboard, "read").and.returnValue(
-      new Promise((resolve) => (release = resolve)),
-    );
+    const pendingResponse = new Promise((resolve) => (release = resolve));
+    testContext.mock.method(lumine.clipboard, "read", () => pendingResponse);
     const pasting = lumine.commands.dispatch(view, "core:paste");
     view.setAttribute("read-only", "");
     release("late");
     await pasting;
-    expect(table.getRows()).toEqual([["one", "two"]]);
+    assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
   it("keeps separated column deletion tied to its original ranges", () => {
     const { table, editor, view } = model(
@@ -353,9 +360,9 @@ describe("Table Editor actual data boundaries", () => {
       ],
     ]);
     lumine.commands.dispatch(view, "table-editor:delete-column");
-    expect(table.getRows()).toEqual([["a", "c", "e"]]);
+    assert.deepEqual(table.getRows(), [["a", "c", "e"]]);
     lumine.commands.dispatch(view, "core:undo");
-    expect(table.getRows()).toEqual([["a", "b", "c", "d", "e"]]);
+    assert.deepEqual(table.getRows(), [["a", "b", "c", "d", "e"]]);
   });
   it("keeps readonly movement and applied sorting from rewriting stored data", () => {
     const { table, editor, view } = model([
@@ -364,18 +371,18 @@ describe("Table Editor actual data boundaries", () => {
     ]);
     view.setAttribute("read-only", "");
     lumine.commands.dispatch(view, "table-editor:move-row-down");
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["b", "value"],
       ["a", "value"],
     ]);
     editor.sortBy(0);
     lumine.commands.dispatch(view, "table-editor:apply-sort");
-    expect(table.getRows()).toEqual([
+    assert.deepEqual(table.getRows(), [
       ["b", "value"],
       ["a", "value"],
     ]);
   });
-  it("finishes accepted save snapshots before moving a retired table", async () => {
+  it("finishes accepted save snapshots before moving a retired table", async (testContext) => {
     const filePath = path.join(directory, "queued.csv");
     const target = path.join(directory, "retired.csv");
     fs.writeFileSync(filePath, "initial,value\n");
@@ -386,7 +393,9 @@ describe("Table Editor actual data boundaries", () => {
     const arrival = new Promise((resolve) => (entered = resolve));
     const held = new Promise((resolve) => (release = resolve));
     let replacements = 0;
-    const replacement = spyOn(fs.promises, "rename").and.callFake(
+    const replacement = testContext.mock.method(
+      fs.promises,
+      "rename",
       async (...args) => {
         if (++replacements === 1) {
           entered();
@@ -404,57 +413,62 @@ describe("Table Editor actual data boundaries", () => {
       await new Promise((resolve) =>
         require("node:timers").setTimeout(resolve, 30),
       );
-      expect(replacement.calls.count()).toBe(1);
+      assert.equal(replacement.mock.callCount(), 1);
       const document = item.document;
       item.destroy();
-      const reset = spyOn(document, "resetWatcher").and.callThrough();
+      const reset = testContext.mock.method(document, "resetWatcher");
       moving = moveFile(filePath, target);
       release();
       await Promise.all([first, second, moving]);
-      expect(reset).not.toHaveBeenCalled();
-      expect(fs.existsSync(filePath)).toBeFalse();
-      expect(fs.readFileSync(target, "utf8")).toBe("second,value\n");
+      assert.equal(reset.mock.callCount(), 0);
+      assert.equal(fs.existsSync(filePath), false);
+      assert.equal(fs.readFileSync(target, "utf8"), "second,value\n");
     } finally {
       release();
       await Promise.all([first, second, moving]);
     }
   });
-  it("waits for the actual Core memory clipboard flush before cutting its current cells", async () => {
+  it("waits for the actual Core memory clipboard flush before cutting its current cells", async (testContext) => {
     const { table, view } = model([["one", "two"]]);
     let release;
-    spyOn(lumine.clipboard, "write").and.returnValue(
-      new Promise((resolve) => (release = resolve)),
-    );
+    const pendingResponse = new Promise((resolve) => (release = resolve));
+    testContext.mock.method(lumine.clipboard, "write", () => pendingResponse);
     const cutting = lumine.commands.dispatch(view, "core:cut");
-    expect(table.getRows()).toEqual([["one", "two"]]);
+    assert.deepEqual(table.getRows(), [["one", "two"]]);
     release();
     await cutting;
-    expect(table.getRows()).toEqual([[undefined, "two"]]);
+    assert.deepEqual(table.getRows(), [[undefined, "two"]]);
   });
-  it("preserves cells and reports a rejected native clipboard write", async () => {
+  it("preserves cells and reports a rejected native clipboard write", async (testContext) => {
     const { table, view } = model([["one", "two"]]);
     const failure = new Error("Owned clipboard write refused");
     const failed = Promise.reject(failure);
     failed.catch(() => {});
-    spyOn(lumine.clipboard, "write").and.returnValue(failed);
-    const warning = spyOn(lumine.notifications, "addWarning").and.callThrough();
+    testContext.mock.method(lumine.clipboard, "write", () => failed);
+    const warning = testContext.mock.method(lumine.notifications, "addWarning");
     await lumine.commands.dispatch(view, "core:cut");
-    expect(warning).toHaveBeenCalledWith("Table clipboard operation failed", {
-      detail: failure.message,
-      dismissable: true,
-    });
-    expect(table.getRows()).toEqual([["one", "two"]]);
+    assert.ok(
+      warning.mock.calls.some((call) =>
+        require("node:util").isDeepStrictEqual(call.arguments, [
+          "Table clipboard operation failed",
+          {
+            detail: failure.message,
+            dismissable: true,
+          },
+        ]),
+      ),
+    );
+    assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
-  it("does not cut a replacement selection after a pending native clipboard write", async () => {
+  it("does not cut a replacement selection after a pending native clipboard write", async (testContext) => {
     const { table, editor, view } = model([["one", "two"]]);
     let release;
-    spyOn(lumine.clipboard, "write").and.returnValue(
-      new Promise((resolve) => (release = resolve)),
-    );
+    const pendingResponse = new Promise((resolve) => (release = resolve));
+    testContext.mock.method(lumine.clipboard, "write", () => pendingResponse);
     const cutting = lumine.commands.dispatch(view, "core:cut");
     editor.setCursorAtScreenPosition([0, 1]);
     release();
     await cutting;
-    expect(table.getRows()).toEqual([["one", "two"]]);
+    assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
 });

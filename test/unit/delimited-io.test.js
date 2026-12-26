@@ -7,14 +7,14 @@ const path = require("path");
 const test = require("node:test");
 const { Readable } = require("node:stream");
 const iconv = require("iconv-lite");
-const runtime = require("../lib/delimited-runtime");
+const runtime = require("../../lib/delimited-runtime");
 const {
   detectDelimiter,
   detectRecordDelimiter,
   inspectDelimitedFile,
   readDelimitedFile,
   writeDelimitedFileAtomically,
-} = require("../lib/delimited-io");
+} = require("../../lib/delimited-io");
 
 function temporaryDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "table-editor-"));

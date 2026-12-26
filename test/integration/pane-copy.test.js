@@ -1,11 +1,13 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("table pane copies", () => {
   let Table, TableEditor, items;
 
   beforeEach(async () => {
     items = [];
     await lumine.packages.activatePackage("table-editor");
-    Table = require("../lib/table");
-    TableEditor = require("../lib/table-editor");
+    Table = require("../../lib/table");
+    TableEditor = require("../../lib/table-editor");
   });
 
   afterEach(() => {
@@ -23,23 +25,24 @@ describe("table pane copies", () => {
     original.setCursorAtScreenPosition([1, 0]);
     const copy = original.copy();
     items.push(copy);
-    expect(copy.table).toBe(table);
-    expect(copy.displayTable).not.toBe(original.displayTable);
-    expect(copy.order).toBe(original.order);
-    expect(copy.direction).toBe(original.direction);
-    expect(copy.getScreenColumnWidthAt(0)).toBe(270);
-    expect(copy.getRowHeightAt(1)).toBe(65);
-    expect(copy.getCursorScreenPosition()).toEqual(
+    assert.equal(copy.table, table);
+    assert.notEqual(copy.displayTable, original.displayTable);
+    assert.equal(copy.order, original.order);
+    assert.equal(copy.direction, original.direction);
+    assert.equal(copy.getScreenColumnWidthAt(0), 270);
+    assert.equal(copy.getRowHeightAt(1), 65);
+    assert.deepEqual(
+      copy.getCursorScreenPosition(),
       original.getCursorScreenPosition(),
     );
-    expect(copy.getLastCursor()).not.toBe(original.getLastCursor());
-    expect(lumine.views.getView(copy)).not.toBe(lumine.views.getView(original));
+    assert.notEqual(copy.getLastCursor(), original.getLastCursor());
+    assert.notEqual(lumine.views.getView(copy), lumine.views.getView(original));
     copy.setScreenColumnWidthAt(0, 310);
-    expect(original.getScreenColumnWidthAt(0)).toBe(270);
+    assert.equal(original.getScreenColumnWidthAt(0), 270);
     original.destroy();
-    expect(table.isDestroyed()).not.toBe(true);
+    assert.notEqual(table.isDestroyed(), true);
     copy.setValueAtPosition([0, 0], "changed");
-    expect(table.getRows()[0][0]).toBe("changed");
+    assert.equal(table.getRows()[0][0], "changed");
   });
 
   it("rejects an aborted copy before retaining resources", () => {
@@ -47,6 +50,6 @@ describe("table pane copies", () => {
     items.push(original);
     const controller = new AbortController();
     controller.abort();
-    expect(() => original.copy({ signal: controller.signal })).toThrow();
+    assert.throws(() => original.copy({ signal: controller.signal }));
   });
 });
