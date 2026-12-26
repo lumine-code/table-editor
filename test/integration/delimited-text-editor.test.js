@@ -91,6 +91,15 @@ describe("delimited text pane item", () => {
     return item;
   }
 
+  async function openPreview() {
+    lumine.config.set("table-editor.showPreview", true);
+    const item = await lumine.workspace.open(filePath);
+    const form = lumine.views.getView(item).querySelector("table-editor-form");
+    const { preview, openTableEditorButton: open } = form;
+    await pollUntil(() => preview.querySelector("tbody"));
+    return { item, form, preview, open };
+  }
+
   function holdNextFileRead() {
     const entered = Promise.withResolvers();
     onFileRead = (stream) => {
@@ -277,6 +286,141 @@ describe("delimited text pane item", () => {
     assert.equal(element.querySelector("table-editor-progress"), null);
   });
 
+  it("keeps the scrolled preview until the latest form change is ready", async () => {
+    const record = Array.from({ length: 60 }, (_, i) => `value-${i}`).join(";");
+    fs.writeFileSync(filePath, (record + "\r\n").repeat(39) + record + " ");
+    const { form, preview, open } = await openPreview();
+    const wrapper = preview.querySelector(".table-wrapper");
+    const headerTop = () =>
+      preview.querySelector("th").getBoundingClientRect().top -
+      wrapper.getBoundingClientRect().top;
+    const top = headerTop();
+    wrapper.scrollLeft = 100;
+    wrapper.scrollTop = 90;
+    const calls = previewReads.mock.callCount();
+    const next = holdNextFileRead();
+    form.headerInput.click();
+    form.headerInput.click();
+    form.headerInput.click();
+    const held = await next;
+    try {
+      assert.equal(open.disabled, true);
+      assert.equal(preview.getAttribute("aria-busy"), "true");
+      assert.equal(form.previewSpinner.hidden, false);
+      assert.equal(preview.querySelector(".table-wrapper"), wrapper);
+      assert.equal(wrapper.querySelectorAll("tbody tr").length, 39);
+      assert.equal(previewReads.mock.callCount(), calls + 1);
+    } finally {
+      held.release();
+    }
+
+    await pollUntil(() => !open.disabled);
+    assert.notEqual(preview.getAttribute("aria-busy"), "true");
+    assert.equal(form.previewSpinner.hidden, true);
+    const current = preview.querySelector(".table-wrapper");
+    assert.equal(current.scrollLeft, 100);
+    assert.equal(current.scrollTop, 90);
+    assert.equal(headerTop(), top);
+    const rows = current.querySelectorAll("tbody tr");
+    assert.equal(rows.length, 40);
+    assert.equal(rows[39].firstElementChild.textContent, "40");
+    assert.equal(rows[39].lastElementChild.textContent, "value-59 ");
+    form.headerInput.click();
+    await pollUntil(() => !open.disabled);
+    const lastRow = () => preview.querySelector("tbody tr:last-child");
+    assert.equal(lastRow().firstElementChild.textContent, "39");
+    form.trimSelect.value = "right";
+    form.trimSelect.element.dispatchEvent(
+      new Event("change", { bubbles: true }),
+    );
+    await pollUntil(() => !open.disabled);
+    assert.equal(lastRow().lastElementChild.textContent, "value-59");
+  });
+
+  it("cancels the busy state on incomplete input without enabling the old result", async () => {
+    const { item, form, preview, open } = await openPreview();
+    const accepted = preview.querySelector("table");
+    const edit = (value) => {
+      form.quoteInput.value = value;
+      form.quoteInput.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const next = holdNextFileRead();
+    edit("'");
+    const held = await next;
+    try {
+      edit("");
+      assert.equal(held.stream.destroyed, true);
+      assert.notEqual(preview.getAttribute("aria-busy"), "true");
+      assert.equal(preview.querySelector("table"), accepted);
+      assert.equal(open.disabled, true);
+      open.click();
+      assert.equal(item.openingPromise, undefined);
+    } finally {
+      held.release();
+    }
+    edit('"');
+    await pollUntil(() => !open.disabled);
+    assert.equal(preview.querySelectorAll("tbody tr").length, 2);
+  });
+
+  it("discards a late successful read after the separator changes", async (t) => {
+    const { item, form, preview, open } = await openPreview();
+    const ready = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const read = item.previewCSV.bind(item);
+    const slow = t.mock.method(
+      item,
+      "previewCSV",
+      async (...args) => {
+        const records = await read(...args);
+        ready.resolve();
+        await release.promise;
+        return records;
+      },
+      { times: 1 },
+    );
+    const edit = (value) => {
+      form.delimiterSelect.value = "custom";
+      form.delimiterCustomInput.value = value;
+      form.delimiterCustomInput.dispatchEvent(
+        new Event("input", { bubbles: true }),
+      );
+    };
+    edit("|");
+    await ready.promise;
+    try {
+      edit(";");
+      await pollUntil(() => !open.disabled);
+    } finally {
+      release.resolve();
+    }
+    await slow.mock.calls[0].result;
+    assert.equal(preview.querySelectorAll("th").length, 3);
+    assert.equal(preview.querySelector("tbody td:last-child").textContent, "1");
+    assert.equal(open.disabled, false);
+  });
+
+  it("applies save-only settings without rereading the preview", async () => {
+    const { item, form, open } = await openPreview();
+    const calls = previewReads.mock.callCount();
+    form.quoteAllInput.click();
+    await form.eofSelect.open();
+    const always = Array.from(
+      form.eofSelect.popup.element.querySelectorAll(".select-box-option"),
+    ).find((option) => option.textContent === "Always add final newline");
+    always.click();
+    assert.equal(open.disabled, false);
+    open.click();
+    await item.openingPromise;
+    assert.equal(previewReads.mock.callCount(), calls);
+    item.editor.setValueAtPosition([1, 1], "3");
+    await item.save();
+    assert.equal(
+      fs.readFileSync(filePath, "utf8"),
+      '"name";"value"\r\n"alpha";"1"\r\n"beta";"3"\r\n',
+    );
+  });
+
   it("closes superseded and retired preview file streams", async () => {
     lumine.config.set("table-editor.showPreview", true);
     const firstRead = holdNextFileRead();
@@ -302,6 +446,7 @@ describe("delimited text pane item", () => {
       last = await lastRead;
       await lumine.workspace.paneForItem(item).destroyItem(item, true);
       assert.equal(last.stream.destroyed, true);
+      assert.notEqual(form.preview.getAttribute("aria-busy"), "true");
     } finally {
       first.release();
       last?.release();

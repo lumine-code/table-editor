@@ -373,10 +373,23 @@ table-editor-delimited-text .table-editor-normalization-warning {
 }
 
 table-editor-delimited-text .table-editor-preview-label {
+  position: relative;
   margin: 28px 0 8px;
   color: var(--text-color);
   font-weight: 500;
   text-align: left;
+}
+
+table-editor-delimited-text .table-editor-preview-label .loading-spinner-tiny {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 table-editor-delimited-text table-editor-preview {
@@ -393,6 +406,7 @@ table-editor-delimited-text table-editor-preview .table-wrapper {
   width: 100%;
   max-height: 280px;
   overflow: auto;
+  overflow-anchor: none;
   border: 1px solid var(--base-border-color);
   border-radius: 3px;
   background: var(--base-background-color);
@@ -418,10 +432,14 @@ table-editor-delimited-text table-editor-preview table td {
   white-space: nowrap;
 }
 
-table-editor-delimited-text table-editor-preview table th {
+/* A wide preview needs only one sticky header, even with thousands of cells. */
+table-editor-delimited-text table-editor-preview table thead {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+table-editor-delimited-text table-editor-preview table th {
   background: var(--panel-heading-background-color);
   font-weight: 600;
 }
