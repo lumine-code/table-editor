@@ -1,4 +1,28 @@
 {
+  ".table-editor-preview-grid": {
+    "up": "core:move-up",
+    "down": "core:move-down",
+    "left": "core:move-left",
+    "right": "core:move-right",
+    "shift-up": "core:select-up",
+    "shift-down": "core:select-down",
+    "shift-left": "core:select-left",
+    "shift-right": "core:select-right",
+    "pageup": "table-editor:grid-page-up",
+    "pagedown": "table-editor:grid-page-down",
+    "shift-pageup": "table-editor:grid-select-page-up",
+    "shift-pagedown": "table-editor:grid-select-page-down",
+    "home": "table-editor:grid-move-to-row-start",
+    "end": "table-editor:grid-move-to-row-end",
+    "shift-home": "table-editor:grid-select-to-row-start",
+    "shift-end": "table-editor:grid-select-to-row-end",
+    "cmdorctrl-home": "core:move-to-top",
+    "cmdorctrl-end": "core:move-to-bottom",
+    "cmdorctrl-shift-home": "core:select-to-top",
+    "cmdorctrl-shift-end": "core:select-to-bottom",
+    "shift-space": "table-editor:grid-select-row",
+    "ctrl-space": "table-editor:grid-select-column"
+  },
   "table-editor": {
     "up": "core:move-up",
     "down": "core:move-down",

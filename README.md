@@ -6,7 +6,7 @@ The Metadata panel shows live row and column counts together with the source enc
 
 Fork of [abe33/atom-tablr](https://github.com/abe33/atom-tablr).
 
-Table Editor opens delimited text through a preview where the delimiter, encoding, quoting, header, and whitespace rules can be checked before the file becomes an editable table. Parsed data is held in memory while only visible rows and columns are rendered.
+Table Editor opens delimited text through a preview where the delimiter, encoding, quoting, header, and whitespace rules can be checked before the file becomes an editable table. Large previews use a read-only grid that keeps the header and row numbers visible as you scroll. The editable table stores the parsed data in memory and renders only the visible rows and columns.
 
 ## Features
 

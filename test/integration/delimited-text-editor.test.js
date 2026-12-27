@@ -337,6 +337,127 @@ describe("delimited text pane item", () => {
     assert.equal(lastRow().lastElementChild.textContent, "value-59");
   });
 
+  it("keeps a wide preview painted, focused and scrolled while changing headers", async () => {
+    const row = Array.from(
+      { length: 240 },
+      (_, column) => "value-" + column,
+    ).join(";");
+    fs.writeFileSync(filePath, (row + "\r\n").repeat(49) + row);
+    lumine.config.set("table-editor.showPreview", true);
+    const item = await lumine.workspace.open(filePath);
+    const form = lumine.views.getView(item).querySelector("table-editor-form");
+    const { preview, openTableEditorButton: open } = form;
+    await pollUntil(() => !open.disabled && preview.firstElementChild);
+    const grid = preview.querySelector('[role="grid"]');
+    assert.ok(grid);
+    assert.equal(grid.getAttribute("aria-rowcount"), "49");
+    assert.equal(grid.getAttribute("aria-colcount"), "240");
+    assert.ok(preview.querySelectorAll("*").length < 100);
+    const scroll = grid.querySelector(".canvas-grid-scroll");
+    scroll.scrollLeft = 300;
+    scroll.scrollTop = 90;
+    grid.focus();
+    const before = scroll.scrollWidth;
+    const calls = previewReads.mock.callCount();
+    const next = holdNextFileRead();
+    for (let i = 0; i < 5; i++) form.headerInput.click();
+    const held = await next;
+    try {
+      assert.equal(preview.getAttribute("aria-busy"), "true");
+      assert.equal(preview.firstElementChild, grid);
+      assert.equal(grid.getAttribute("aria-rowcount"), "49");
+      assert.equal(open.disabled, true);
+    } finally {
+      held.release();
+    }
+    await pollUntil(() => !open.disabled);
+    assert.equal(previewReads.mock.callCount(), calls + 1);
+    assert.equal(preview.firstElementChild, grid);
+    assert.equal(grid.getAttribute("aria-rowcount"), "50");
+    assert.equal(grid.ownerDocument.activeElement, grid);
+    assert.equal(scroll.scrollWidth, before);
+    assert.equal(scroll.scrollLeft, 300);
+    assert.equal(scroll.scrollTop, 90);
+    // The accessible active cell reflects real data even at the far edge.
+    const end = lumine.keymaps.constructor.buildKeydownEvent("end", {
+      target: grid,
+      ctrl: process.platform !== "darwin",
+      meta: process.platform === "darwin",
+    });
+    lumine.keymaps.handleKeyboardEvent(end);
+    assert.ok(end.defaultPrevented);
+    const cell = grid.querySelector('[role="gridcell"]');
+    assert.equal(cell.getAttribute("aria-colindex"), "240");
+    assert.match(cell.textContent, /value-239$/);
+  });
+
+  it("rebinds the wide preview in a detached window without losing the visible cells", async () => {
+    const row = Array.from({ length: 128 }, (_, i) => "sample " + i).join(";");
+    fs.writeFileSync(filePath, (row + "\n").repeat(80));
+    lumine.config.set("table-editor.showPreview", true);
+    const workspace = lumine.workspace;
+    const item = await workspace.open(filePath);
+    const preview = lumine.views
+      .getView(item)
+      .querySelector("table-editor-preview");
+    await pollUntil(() => preview.grid?.viewWidth > 0);
+    const grid = preview.grid;
+    const scroll = { left: 300, top: 122 };
+    grid.setScrollState(scroll);
+    const check = (host) => {
+      assert.equal(preview.grid, grid);
+      assert.equal(grid.presentationWindow, host.getDocument().defaultView);
+      assert.partialDeepStrictEqual(grid.getScrollState(), scroll);
+    };
+    const extra = await workspace.detachItem(item);
+    try {
+      check(extra);
+    } finally {
+      await workspace.attachWindow(extra);
+    }
+    check(workspace.getMainWindow());
+  });
+
+  it("releases the grid on a smaller preview, failure, clear and disposal", async (t) => {
+    const Preview = require("../../lib/csv-preview-element");
+    const preview = new Preview();
+    globalThis.attachToDOM(preview);
+    const wide = [
+      ["label", ""],
+      Array.from({ length: 8500 }, (_, i) => String(i)),
+      ["last"],
+    ];
+    const small = [
+      ["Name", "Count"],
+      ["Short", "2"],
+    ];
+    for (const retire of [
+      () => preview.render(small, { header: true }),
+      () => preview.error(new Error("preview failed")),
+      () => preview.render([]),
+      () => preview.clear(),
+    ]) {
+      preview.render(wide, { header: true });
+      const grid = preview.grid;
+      assert.ok(grid);
+      assert.equal(grid.element.getAttribute("aria-colcount"), "8500");
+      assert.equal(grid.valueText(wide[2], grid.columns[1], 1), "");
+      assert.equal(grid.columns[2].label, "");
+      assert.equal(grid.rowCount, 2);
+      const destroy = t.mock.method(grid, "destroy");
+      retire();
+      assert.equal(destroy.mock.callCount(), 1);
+      assert.equal(grid.element.isConnected, false);
+      assert.equal(preview.querySelector('[role="grid"]'), null);
+    }
+    preview.render(small, { header: true });
+    assert.equal(
+      preview.querySelector("tbody tr td:last-child").textContent,
+      "2",
+    );
+    preview.remove();
+  });
+
   it("cancels the busy state on incomplete input without enabling the old result", async () => {
     const { item, form, preview, open } = await openPreview();
     const accepted = preview.querySelector("table");
