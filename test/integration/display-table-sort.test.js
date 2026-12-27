@@ -33,8 +33,8 @@ describe("Table Editor display sorting", () => {
   beforeEach(async (t) => {
     mocks = t.mock;
     const pack = await lumine.packages.activatePackage("table-editor");
-    Table = require(path.join(pack.path, "lib", "table"));
-    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
+    Table = require(path.join(pack.path, "lib", "model/table"));
+    TableEditor = require(path.join(pack.path, "lib", "model/table-editor"));
     editors = [];
   });
 

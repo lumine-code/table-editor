@@ -24,8 +24,8 @@ describe("shared table state snapshots", () => {
   });
 
   it("restores shared standalone data with independent sort, widths and cursors", async () => {
-    const Table = require("../../lib/table");
-    const TableEditor = require("../../lib/table-editor");
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
     const table = new Table({ columns: ["value"], rows: [["b"], ["a"]] });
     table.initializeAfterSetup();
     const first = new TableEditor({ table });
@@ -70,7 +70,7 @@ describe("shared table state snapshots", () => {
   });
 
   it("saves a restoring file tab with its open intent and layout before the read finishes", async (t) => {
-    const DelimitedDocument = require("../../lib/delimited-document");
+    const DelimitedDocument = require("../../lib/delimited/delimited-document");
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "table-snapshot-")),
     );

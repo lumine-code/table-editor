@@ -1,8 +1,8 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const Table = require("../../lib/table");
-const TableEditor = require("../../lib/table-editor");
-const TableGridAdapter = require("../../lib/table-grid-adapter");
+const Table = require("../../lib/model/table");
+const TableEditor = require("../../lib/model/table-editor");
+const TableGridAdapter = require("../../lib/grid/table-grid-adapter");
 
 describe("Table grid navigation activity", () => {
   let host, model, adapter;

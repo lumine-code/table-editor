@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const DelimitedTextEditor = require("../../lib/csv-editor");
+const DelimitedTextEditor = require("../../lib/csv/csv-editor");
 
 const windows1252File = Buffer.from("name;value\r\ncoffee;\x80", "latin1");
 
@@ -419,7 +419,7 @@ describe("delimited text pane item", () => {
   });
 
   it("releases the grid on a smaller preview, failure, clear and disposal", async (t) => {
-    const Preview = require("../../lib/csv-preview-element");
+    const Preview = require("../../lib/csv/csv-preview-element");
     const preview = new Preview();
     globalThis.attachToDOM(preview);
     const wide = [
@@ -777,7 +777,7 @@ describe("delimited text pane item", () => {
   });
 
   it("reschedules the initial open and the progress paint independently after adoption", (t) => {
-    const DelimitedTextEditorElement = require("../../lib/csv-editor-element");
+    const DelimitedTextEditorElement = require("../../lib/csv/csv-editor-element");
     const element = new DelimitedTextEditorElement();
     const item = new DelimitedTextEditor({ filePath });
     const open = t.mock.method(item, "openIfReady", () => {});

@@ -9,8 +9,8 @@ describe("Table Editor window presentation", () => {
     await lumine.workspace.discardEditorWindows();
   });
   it("retains its grid and shared table while rebinding drawing and the cell picker", async () => {
-    const Table = require("../../lib/table");
-    const TableEditor = require("../../lib/table-editor");
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
     const workspace = lumine.workspace;
     const table = new Table({ columns: ["value"], rows: [["one"], ["two"]] });
     const item = new TableEditor({ table });

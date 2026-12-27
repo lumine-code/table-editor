@@ -1,10 +1,10 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const Table = require("../../lib/table");
-const DisplayTable = require("../../lib/display-table");
-const TableEditor = require("../../lib/table-editor");
-const DisplayColumn = require("../../lib/display-column");
-const Range = require("../../lib/range");
+const Table = require("../../lib/model/table");
+const DisplayTable = require("../../lib/model/display-table");
+const TableEditor = require("../../lib/model/table-editor");
+const DisplayColumn = require("../../lib/model/display-column");
+const Range = require("../../lib/model/range");
 
 describe("table-editor models", () => {
   beforeEach(async () => {

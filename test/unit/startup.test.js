@@ -2,7 +2,6 @@
 
 const assert = require("node:assert/strict");
 const Module = require("node:module");
-const path = require("node:path");
 const { test, mock } = require("node:test");
 
 test("keeps delimited documents and IO unloaded when only ordinary files are open", () => {
@@ -38,18 +37,18 @@ test("keeps delimited documents and IO unloaded when only ordinary files are ope
     assert.deepEqual(main.serializeSessionState(), { tables: {} });
     assert.equal(main.filePreferences._files, null);
     for (const filename of [
-      "table.js",
-      "history.js",
-      "range.js",
-      "table-editor.js",
-      "csv-layout.js",
-      "delimited-document.js",
-      "delimited-io.js",
-      "delimited-runtime.js",
-      "csv-editor.js",
+      require.resolve("../../lib/model/table.js"),
+      require.resolve("../../lib/model/history.js"),
+      require.resolve("../../lib/model/range.js"),
+      require.resolve("../../lib/model/table-editor.js"),
+      require.resolve("../../lib/csv/csv-layout.js"),
+      require.resolve("../../lib/delimited/delimited-document.js"),
+      require.resolve("../../lib/delimited/delimited-io.js"),
+      require.resolve("../../lib/delimited/delimited-runtime.js"),
+      require.resolve("../../lib/csv/csv-editor.js"),
     ]) {
       assert.equal(
-        require.cache[path.resolve(__dirname, "../..", "lib", filename)],
+        require.cache[filename],
         undefined,
         `${filename} should load only when a table file is used`,
       );

@@ -6,8 +6,8 @@ describe("table pane copies", () => {
   beforeEach(async () => {
     items = [];
     await lumine.packages.activatePackage("table-editor");
-    Table = require("../../lib/table");
-    TableEditor = require("../../lib/table-editor");
+    Table = require("../../lib/model/table");
+    TableEditor = require("../../lib/model/table-editor");
   });
 
   afterEach(() => {

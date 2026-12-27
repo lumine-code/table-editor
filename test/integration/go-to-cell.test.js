@@ -6,8 +6,8 @@ describe("Table Editor Go To Cell", () => {
   beforeEach(async () => {
     window.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("table-editor");
-    const Table = require("../../lib/table");
-    const TableEditor = require("../../lib/table-editor");
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
     item = new TableEditor({
       table: new Table({
         columns: ["name", "value"],

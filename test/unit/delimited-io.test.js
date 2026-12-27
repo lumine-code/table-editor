@@ -7,14 +7,14 @@ const path = require("path");
 const test = require("node:test");
 const { Readable } = require("node:stream");
 const iconv = require("iconv-lite");
-const runtime = require("../../lib/delimited-runtime");
+const runtime = require("../../lib/delimited/delimited-runtime");
 const {
   detectDelimiter,
   detectRecordDelimiter,
   inspectDelimitedFile,
   readDelimitedFile,
   writeDelimitedFileAtomically,
-} = require("../../lib/delimited-io");
+} = require("../../lib/delimited/delimited-io");
 
 function temporaryDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "table-editor-"));
@@ -132,7 +132,7 @@ test("bounds automatic inspection even when no record terminator exists", async 
   const { delimiter, recordDelimiter } = await inspectDelimitedFile(file);
   assert.equal(delimiter, ";");
   assert.equal(recordDelimiter, process.platform === "win32" ? "\r\n" : "\n");
-  const { RECORD_UNITS } = require("../../lib/text-budget");
+  const { RECORD_UNITS } = require("../../lib/delimited/text-budget");
   fs.writeFileSync(file, Buffer.alloc(RECORD_UNITS + 1, 120));
   await assert.rejects(inspectDelimitedFile(file), {
     code: "ERR_TABLE_TEXT_LIMIT",

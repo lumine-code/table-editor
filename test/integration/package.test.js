@@ -58,12 +58,12 @@ describe("table-editor package", () => {
   });
 
   it("registers native custom element classes without lifecycle wrappers", () => {
-    const DelimitedTextEditorElement = require("../../lib/csv-editor-element");
-    const DelimitedTextFormElement = require("../../lib/csv-editor-form-element");
-    const PreviewElement = require("../../lib/csv-preview-element");
-    const ProgressElement = require("../../lib/csv-progress-element");
-    const GoToCellElement = require("../../lib/go-to-cell-element");
-    const TableElement = require("../../lib/table-element");
+    const DelimitedTextEditorElement = require("../../lib/csv/csv-editor-element");
+    const DelimitedTextFormElement = require("../../lib/csv/csv-editor-form-element");
+    const PreviewElement = require("../../lib/csv/csv-preview-element");
+    const ProgressElement = require("../../lib/csv/csv-progress-element");
+    const GoToCellElement = require("../../lib/grid/go-to-cell-element");
+    const TableElement = require("../../lib/grid/table-element");
 
     assert.equal(
       customElements.get("table-editor-delimited-text"),
@@ -105,7 +105,7 @@ describe("table-editor package", () => {
   });
 
   it("destroys Lumine select boxes and their open popup with the form", async () => {
-    const DelimitedTextFormElement = require("../../lib/csv-editor-form-element");
+    const DelimitedTextFormElement = require("../../lib/csv/csv-editor-form-element");
     const form = new DelimitedTextFormElement().initialize();
     document.body.appendChild(form);
 

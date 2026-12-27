@@ -7,8 +7,8 @@ describe("Table Editor complete input budgets", () => {
   beforeEach(async () => {
     models = [];
     const pack = await lumine.packages.activatePackage("table-editor");
-    Table = require(path.join(pack.path, "lib", "table"));
-    TableEditor = require(path.join(pack.path, "lib", "table-editor"));
+    Table = require(path.join(pack.path, "lib", "model/table"));
+    TableEditor = require(path.join(pack.path, "lib", "model/table-editor"));
   });
   afterEach(async () => {
     for (const model of models) model.destroy();

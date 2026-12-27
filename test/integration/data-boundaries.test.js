@@ -46,8 +46,8 @@ describe("Table Editor actual data boundaries", () => {
       fs.mkdtempSync(path.join(temporaryRoot, "table-data-boundary-")),
     );
     await lumine.packages.activatePackage("table-editor");
-    Table = require("../../lib/table");
-    TableEditor = require("../../lib/table-editor");
+    Table = require("../../lib/model/table");
+    TableEditor = require("../../lib/model/table-editor");
     window.attachToDOM(lumine.views.getView(lumine.workspace));
   });
   afterEach(async () => {
