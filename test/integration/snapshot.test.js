@@ -23,12 +23,12 @@ describe("shared table state snapshots", () => {
     }
   });
 
-  async function openFixture() {
+  async function openFixture(count = 300) {
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "table-metadata-")),
     );
     const file = path.join(directory, "data.csv");
-    const rows = Array.from({ length: 300 }, (_, i) => [
+    const rows = Array.from({ length: count }, (_, i) => [
       String(i),
       "Łódź " + i,
     ]);
@@ -315,5 +315,466 @@ describe("shared table state snapshots", () => {
     await views[0].save();
     assert.equal(views[1].getFileState(), "unmodified");
     assert.ok(fs.readFileSync(filePath, "utf8").includes("unsaved"));
+  });
+
+  it("recovers every cell after a legacy file wrapper checkpoints newer rows", async () => {
+    const { item, rows, main, file } = await openFixture(2400);
+    const bytes = fs.readFileSync(file);
+    rows[256][1] = 'draft "Łódź"\n\r\u0000🦉\udfff';
+    item.editor.setValueAtPosition([256, 1], rows[256][1]);
+    await main.prepareToSerialize();
+    const wrapper = item.serialize();
+    const table = main.serializeSessionState().tables[wrapper.tableId];
+    assert.equal(table.version, 2);
+    assert.equal(table.rows.type, "table-editor/rows-json");
+    assert.equal(table.rows.version, 1);
+    assert.ok(table.rows.blocks.every((block) => typeof block === "string"));
+    // Older versions clone the stored rows and write back the old outer
+    // version without a mounted editor. Match that complete round trip.
+    const previous = JSON.parse(
+      JSON.stringify({ ...structuredClone(table), version: 1 }),
+    );
+    await lumine.workspace.paneForItem(item).destroyItem(item, true);
+    main.restoreSessionState({ tables: { [wrapper.tableId]: previous } });
+    const restored = main.deserializeDelimitedTextEditor({
+      ...wrapper,
+      editor: undefined,
+      opened: false,
+    });
+    try {
+      await restored.openingPromise;
+      assert.equal(restored.isModified(), true);
+      assert.equal(restored.getFileState(), "modified");
+      assert.deepEqual(restored.editor.getRows(), rows);
+      assert.deepEqual(fs.readFileSync(file), bytes);
+      assert.equal(restored.document.table.serializeSession().version, 2);
+    } finally {
+      restored.destroy();
+    }
+  });
+
+  it("keeps standalone owners readable when they share the rows of an open file", async () => {
+    const { item, main } = await openFixture(2400);
+    const TableEditor = require("../../lib/model/table-editor");
+    const table = item.document.table;
+    const other = new TableEditor({ table });
+    await lumine.workspace.open(other, { split: "right" });
+    item.editor.setValueAtPosition([261, 1], "standalone draft");
+    const saved = main.serializeSessionState().tables[table.id];
+    assert.equal(saved.version, 1);
+    assert.deepEqual(saved.rows, table.getRows());
+    await lumine.workspace.paneForItem(other).destroyItem(other, true);
+    assert.equal(main.serializeSessionState().tables[table.id].version, 2);
+  });
+
+  it("reuses untouched row blocks across edits, boundary moves, undo and replay", async () => {
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
+    const main = lumine.packages.getActivePackage("table-editor").mainModule;
+    const rows = Array.from({ length: 900 }, (_, i) => [
+      String(i),
+      "v".repeat(4090),
+    ]);
+    const table = new Table({ columns: ["id", "note"], rows });
+    await lumine.workspace.open(new TableEditor({ table }));
+    assert.equal(main.serializeSessionState().tables[table.id].version, 1);
+    const capture = () => table.serializeSession();
+    const first = capture();
+    assert.equal(first.version, 2);
+    assert.ok(first.rows.blocks.length >= 4);
+    assert.equal(JSON.parse(first.rows.blocks[0]).length, 256);
+    for (const [i, block] of capture().rows.blocks.entries())
+      assert.equal(block, first.rows.blocks[i]);
+    table.setValueAtPosition([255, 1], "Żółć\r\n\u0000😀");
+    const edited = capture();
+    assert.notEqual(edited.rows.blocks[0], first.rows.blocks[0]);
+    assert.ok(edited.rows.blocks.includes(first.rows.blocks[1]));
+    table.swapRows(255, 256);
+    const moved = capture();
+    assert.equal(moved.rows.blocks.includes(first.rows.blocks[1]), false);
+    assert.ok(moved.rows.blocks.includes(first.rows.blocks[2]));
+    const verify = (state) => {
+      const restored = main.deserializeTable({ ...state, id: undefined });
+      try {
+        assert.deepEqual(restored.getColumns(), table.getColumns());
+        assert.deepEqual(restored.getRows(), table.getRows());
+        assert.equal(restored.isModified(), table.isModified());
+      } finally {
+        restored.destroy();
+      }
+    };
+    verify(moved);
+    assert.equal(table.undo(), true);
+    verify(capture());
+    assert.equal(table.redo(), true);
+    verify(capture());
+    table.removeRowAt(254);
+    verify(capture());
+    table.undo();
+    verify(capture());
+    table.removeColumnAt(1);
+    verify(capture());
+    table.undo();
+    verify(capture());
+    table.setValuesAtPositions(
+      [
+        [255, 1],
+        [770, 1],
+      ],
+      ["left", "right"],
+    );
+    verify(capture());
+    table.setValuesInRange(
+      [
+        [255, 0],
+        [259, 2],
+      ],
+      [["comma,", 'quote"']],
+    );
+    verify(capture());
+    table.reorderRows(rows.map((_, i) => rows.length - 1 - i));
+    verify(capture());
+    table.undo();
+    verify(capture());
+    table.getRow(300)[0] = "changed directly";
+    verify(capture());
+  });
+
+  it("retains the unchanged tail after inserting and removing rows near the start", async () => {
+    const Table = require("../../lib/model/table");
+    for (const width of [8, 3200]) {
+      const rows = Array.from(
+        { length: width === 8 ? 34000 : 1300 },
+        (_, i) => [String(i), "x".repeat(width)],
+      );
+      const table = new Table({ columns: ["id", "note"], rows });
+      try {
+        await table.prepareSessionRows();
+        const first = table.serializeSession();
+        const verify = () => {
+          const current = table.serializeSession();
+          assert.equal(current.rows.blocks.at(-1), first.rows.blocks.at(-1));
+          assert.equal(current.rows.blocks.at(-2), first.rows.blocks.at(-2));
+          const restored = Table.deserialize({ ...current, id: undefined });
+          try {
+            assert.deepEqual(restored.getRows(), table.getRows());
+            assert.equal(
+              restored.serializeSession().rows.blocks.at(-1),
+              current.rows.blocks.at(-1),
+            );
+          } finally {
+            restored.destroy();
+          }
+        };
+        table.addRowAt(1, ["new", "y".repeat(width)]);
+        verify();
+        table.removeRowAt(0);
+        verify();
+        table.undo();
+        verify();
+        table.undo();
+        verify();
+      } finally {
+        table.destroy();
+      }
+    }
+  });
+
+  it("keeps the following blocks after inserting into a recently edited region", () => {
+    const Table = require("../../lib/model/table");
+    const rows = Array.from({ length: 900 }, (_, i) => [
+      String(i),
+      "x".repeat(4090),
+    ]);
+    const table = new Table({ columns: ["id", "value"], rows });
+    try {
+      table.serializeSession();
+      table.setValueAtPosition([1, 1], "a change");
+      const before = table.serializeSession().rows.blocks;
+      table.addRowAt(12, ["extra", "x".repeat(4090)]);
+      const after = table.serializeSession().rows.blocks;
+      assert.notEqual(after[0], before[0]);
+      assert.deepEqual(after.slice(1), before.slice(1));
+      table.undo();
+      assert.deepEqual(table.serializeSession().rows.blocks, before);
+    } finally {
+      table.destroy();
+    }
+  });
+
+  it("splits out an oversized field and preserves the literal text after shrinking it", () => {
+    const Table = require("../../lib/model/table");
+    const rows = Array.from({ length: 1100 }, (_, i) => [
+      String(i) + "x".repeat(1800),
+    ]);
+    const table = new Table({ columns: ["text"], rows });
+    const value = 'ż"\n\\\ud800a'.repeat(100000);
+    try {
+      const before = table.serializeSession();
+      table.setValueAtPosition([47, 0], value);
+      const large = table.serializeSession();
+      assert.ok(large.rows.blocks.length > before.rows.blocks.length);
+      assert.equal(large.rows.blocks.at(-1), before.rows.blocks.at(-1));
+      const widest = large.rows.blocks.find(
+        (block) => block.length > value.length,
+      );
+      assert.deepEqual(JSON.parse(widest.toString()), [[value]]);
+      const restored = Table.deserialize({ ...large, id: undefined });
+      try {
+        assert.equal(restored.getRow(47)[0], value);
+      } finally {
+        restored.destroy();
+      }
+      table.getRow(47)[0] = "small";
+      const small = table.serializeSession();
+      assert.ok(small.rows.blocks.length < large.rows.blocks.length);
+      assert.equal(small.rows.blocks.at(-1), before.rows.blocks.at(-1));
+      const latest = Table.deserialize({ ...small, id: undefined });
+      try {
+        assert.equal(latest.getRow(47)[0], "small");
+      } finally {
+        latest.destroy();
+      }
+    } finally {
+      table.destroy();
+    }
+  });
+
+  it("shares concurrent preparation and rechecks edits or destruction after yielding", async ({
+    mock,
+  }) => {
+    const Table = require("../../lib/model/table");
+    for (const end of ["edit", "destroy", "supersede"]) {
+      const rows = Array.from({ length: 900 }, (_, i) => [
+        "pending-" + i + "x".repeat(4090),
+      ]);
+      const table = new Table({ columns: ["id"], rows });
+      const encode = mock.fn(rows.slice.bind(rows));
+      Object.defineProperty(rows, "slice", {
+        value: encode,
+        configurable: true,
+      });
+      const calls = () => encode.mock.callCount();
+      try {
+        // Force one slice boundary without waiting on the runner's speed.
+        // Restore the clock before any other renderer task can run.
+        let time = 0;
+        const clock = mock.method(performance, "now", () => (time += 10));
+        let pending;
+        try {
+          pending = [table.prepareSessionRows(), table.prepareSessionRows()];
+          assert.equal(calls(), 1);
+        } finally {
+          clock.mock.restore();
+        }
+        if (end === "destroy") table.destroy();
+        else {
+          table.getRow(0)[0] = "silent";
+          table.setValueAtPosition([300, 0], "revision");
+          if (end === "supersede") pending.push(table.prepareSessionRows());
+        }
+        await Promise.all(pending);
+        if (end === "destroy") assert.equal(calls(), 1);
+        else {
+          const saved = table.serializeSession();
+          const restored = Table.deserialize({ ...saved, id: undefined });
+          try {
+            assert.deepEqual(restored.getRows(), table.getRows());
+          } finally {
+            restored.destroy();
+          }
+        }
+      } finally {
+        table.destroy();
+      }
+    }
+  });
+
+  it("preserves JSON scalars, delimiters, lone surrogates and detached snapshots", async () => {
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
+    const rows = Array.from({ length: 520 }, (_, i) => [
+      String(i),
+      "",
+      i,
+      Boolean(i % 2),
+      null,
+    ]);
+    rows[256][1] = 'ż🦉\u0000\r\n"\\\u2028\ud800a\udfff'.repeat(8000);
+    const table = new Table({
+      columns: ["id", "text", "number", "flag", "blank"],
+      rows,
+    });
+    const editor = new TableEditor({ table });
+    await lumine.workspace.open(editor);
+    const original = structuredClone(rows);
+    const compact = JSON.parse(JSON.stringify(table.serializeSession()));
+    assert.equal(compact.version, 2);
+    const decoded = Table.deserialize({ ...compact, id: undefined });
+    try {
+      assert.deepEqual(decoded.getRows(), original);
+      decoded.getRow(300)[1] = { note: "mutable" };
+      const fallback = decoded.serializeSession();
+      assert.equal(fallback.version, 1);
+      decoded.getRow(300)[1].note = "later";
+      assert.deepEqual(fallback.rows[300][1], { note: "mutable" });
+    } finally {
+      decoded.destroy();
+    }
+    const portable = JSON.parse(JSON.stringify(await lumine.captureState()));
+    assert.equal(
+      portable.documentStates["table-editor"].tables[table.id].version,
+      1,
+    );
+    table.setValueAtPosition([256, 1], "new edit");
+    const updated = await lumine.captureState({ retainTextSnapshots: true });
+    table.setValueAtPosition([256, 1], "newer edit");
+    await lumine.deserialize(portable);
+    const current = () =>
+      lumine.workspace
+        .getPaneItems()
+        .find((item) => item.table?.id === table.id);
+    assert.deepEqual(current().getRows(), original);
+    assert.equal(current().isModified(), false);
+    await lumine.deserialize(updated);
+    original[256][1] = "new edit";
+    assert.deepEqual(current().getRows(), original);
+    assert.equal(current().isModified(), true);
+  });
+
+  it("retains a full file snapshot when the disk version changes during a project switch", async () => {
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "table-return-")),
+    );
+    const file = path.join(directory, "shared.csv");
+    const rows = Array.from({ length: 520 }, (_, i) => [
+      String(i),
+      "Łódź " + i,
+    ]);
+    fs.writeFileSync(
+      file,
+      ["id,name", ...rows.map((row) => row.join(","))].join("\r\n"),
+    );
+    lumine.config.set("table-editor.showPreview", false);
+    lumine.config.set("table-editor.delimitedText.header", true);
+    lumine.project.setPaths([directory]);
+    const item = await lumine.workspace.open(file);
+    await globalThis.conditionPromise(() => item.editor);
+    const saved = await lumine.captureState({ retainTextSnapshots: true });
+    item.editor.setValueAtPosition([258, 1], "unsaved");
+    const dirty = JSON.parse(JSON.stringify(await lumine.captureState()));
+    await lumine.workspace.paneForItem(item).destroyItem(item, true);
+    lumine.project.setPaths([]);
+    fs.writeFileSync(file, "id,name\n0,external edition\n");
+    for (const [state, expected] of [
+      [saved, rows[258][1]],
+      [dirty, "unsaved"],
+    ]) {
+      await lumine.deserialize(state);
+      const reopened = lumine.workspace
+        .getPaneItems()
+        .find((entry) => entry.getPath?.() === file);
+      await globalThis.conditionPromise(() => reopened?.editor);
+      assert.equal(reopened.getFileState(), "conflicted");
+      assert.equal(reopened.editor.getRowCount(), rows.length);
+      assert.equal(reopened.editor.getValueAtPosition([258, 1]), expected);
+      assert.equal(
+        fs.readFileSync(file, "utf8"),
+        "id,name\n0,external edition\n",
+      );
+    }
+    lumine.project.setPaths([]);
+  });
+
+  it("rejects failed or damaged snapshots, retries fresh cells and reads the old format", async ({
+    mock,
+  }) => {
+    const main = lumine.packages.getActivePackage("table-editor").mainModule;
+    const TableEditor = require("../../lib/model/table-editor");
+    const table = main.deserializeTable({
+      version: 1,
+      columns: ["id"],
+      rows: Array.from({ length: 300 }, (_, i) => [String(i)]),
+    });
+    await lumine.workspace.open(new TableEditor({ table }));
+    const failure = mock.fn(() => {
+      throw new Error("failed row encoding");
+    });
+    Object.defineProperty(table.rows, "slice", {
+      value: failure,
+      configurable: true,
+    });
+    try {
+      assert.throws(() => table.serializeSession(), /failed row encoding/);
+      await assert.rejects(table.prepareSessionRows(), /failed row encoding/);
+    } finally {
+      delete table.rows.slice;
+    }
+    await table.prepareSessionRows();
+    table.setValueAtPosition([12, 0], "after preparation");
+    const saved = table.serializeSession();
+    assert.ok(Array.isArray(table.serialize().rows));
+    assert.equal(table.serialize().version, 1);
+    assert.equal(saved.rows.count, 300);
+    const checkpoint = JSON.parse(JSON.stringify(saved));
+    checkpoint.version = 1;
+    const legacy = main.deserializeTable({ ...checkpoint, id: undefined });
+    try {
+      assert.deepEqual(legacy.getRows(), table.getRows());
+    } finally {
+      legacy.destroy();
+    }
+    assert.throws(
+      () =>
+        main.deserializeTable({
+          ...checkpoint,
+          rows: { ...checkpoint.rows, type: "unknown" },
+        }),
+      /row list/,
+    );
+    assert.throws(
+      () =>
+        main.deserializeTable({
+          ...saved,
+          rows: { ...saved.rows, version: 99 },
+        }),
+      /layout/,
+    );
+    assert.throws(
+      () =>
+        main.deserializeTable({
+          ...saved,
+          rows: { ...saved.rows, blocks: [] },
+        }),
+      /row count/,
+    );
+    assert.throws(
+      () =>
+        main.deserializeTable({
+          ...saved,
+          rows: { ...saved.rows, blocks: [{}] },
+        }),
+      /snapshot/,
+    );
+    assert.throws(
+      () =>
+        main.deserializeTable({
+          ...saved,
+          rows: { ...saved.rows, blocks: ["[[{}]]"] },
+        }),
+      /saved table row/,
+    );
+    assert.equal(main.deserializeTable({ ...saved, version: 99 }), null);
+    const Table = require("../../lib/model/table");
+    assert.throws(
+      () => Table.deserialize({ ...saved, version: 99 }),
+      /version/,
+    );
+    const restored = main.deserializeTable({ ...saved, id: undefined });
+    try {
+      assert.deepEqual(restored.getRows(), table.getRows());
+    } finally {
+      restored.destroy();
+    }
   });
 });

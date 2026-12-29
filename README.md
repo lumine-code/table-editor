@@ -86,6 +86,8 @@ Open **Filter Column** from a column header's context menu or the **Packages > T
 
 Split panes share editable table data and document history. Each pane has its own display order, column and row layout, cursors, selections, and scroll position.
 
+Workspace recovery stores larger delimited tables in blocks and still reads earlier sessions. Older releases cannot display these blocks. If a downgrade leaves the import form open, return to a compatible release before importing from disk to recover unsaved cells. Standalone tables retain the original session format.
+
 Tables up to 50,000 rows are the supported interactive performance target. The complete grid is held in memory: file loading accepts up to 2,000,000 cells and 64 Mi UTF-16 units of cell text, with 10,000 columns, 1 Mi units per cell and an 8 Mi unit raw-record limit (the CSV parser also limits its record buffers to 8 MiB). Larger inputs are rejected without truncation or modifying the original file; use Open… → Text Editor to work with the complete source. Saving checks the same cell/text budgets and a conservative 16 Mi unit escaped-record budget before atomically replacing the file.
 
 Cell confirmation checks the input size before reading it and retains an oversized draft for correction; column names accept up to 64 Ki UTF-16 units. Clipboard operations accept up to 8 Mi units of complete text and 100,000 copied cells. Pasting validates all blocks and their destination sizes before applying any change, and a rejected copy never deletes cells during Cut. The complete generated paste is limited to 2,000,000 affected cells. Format tokens and encoding names accept up to 64 units. Errors are visible and never apply a shortened result.
