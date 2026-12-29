@@ -23,6 +23,142 @@ describe("shared table state snapshots", () => {
     }
   });
 
+  async function openFixture() {
+    directory = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "table-metadata-")),
+    );
+    const file = path.join(directory, "data.csv");
+    const rows = Array.from({ length: 300 }, (_, i) => [
+      String(i),
+      "Łódź " + i,
+    ]);
+    fs.writeFileSync(
+      file,
+      ["id,name", ...rows.map((row) => row.join(","))].join("\n"),
+    );
+    lumine.config.set("table-editor.showPreview", false);
+    lumine.config.set("table-editor.delimitedText.header", true);
+    const item = await lumine.workspace.open(file);
+    await globalThis.conditionPromise(() => item.editor);
+    await item.document.watcher.ready;
+    return {
+      file,
+      rows,
+      item,
+      main: lumine.packages.getActivePackage("table-editor").mainModule,
+    };
+  }
+
+  it("captures a replacement during its metadata event without retaining the retired editor", async () => {
+    const { item, rows, main } = await openFixture();
+    const previous = item.document.table;
+    let wrapper, documents;
+    const lease = item.onDidChangeMetadata(() => {
+      if (wrapper || item.document.table === previous) return;
+      wrapper = item.serialize();
+      documents = main.serializeSessionState();
+    });
+    try {
+      await item.document.load();
+    } finally {
+      lease.dispose();
+    }
+    assert.ok(wrapper?.opened);
+    assert.notEqual(wrapper.tableId, previous.id);
+    assert.equal(
+      wrapper.editor?.displayTable?.tableId ?? wrapper.tableId,
+      wrapper.tableId,
+    );
+    assert.deepEqual(Object.keys(documents.tables), [String(wrapper.tableId)]);
+    await lumine.workspace.paneForItem(item).destroyItem(item, true);
+    main.restoreSessionState(documents);
+    const restored = main.deserializeDelimitedTextEditor(wrapper);
+    try {
+      await restored.openingPromise;
+      assert.deepEqual(restored.editor.getRows(), rows);
+    } finally {
+      restored.destroy();
+    }
+  });
+
+  it("does not mistake an observed external version for the version represented by the rows", async () => {
+    const { file, rows, item, main } = await openFixture();
+    fs.writeFileSync(file, "id,name\n0,external edition\n");
+    await item.document.handleDiskChange(true);
+    const wrapper = item.serialize(),
+      documents = main.serializeSessionState();
+    assert.notEqual(wrapper.diskFingerprint, wrapper.acceptedDiskFingerprint);
+    await lumine.workspace.paneForItem(item).destroyItem(item, true);
+    main.restoreSessionState(documents);
+    const restored = main.deserializeDelimitedTextEditor(wrapper);
+    try {
+      await restored.openingPromise;
+      assert.equal(restored.getFileState(), "conflicted");
+      assert.deepEqual(restored.editor.getRows(), rows);
+      assert.equal(
+        fs.readFileSync(file, "utf8"),
+        "id,name\n0,external edition\n",
+      );
+    } finally {
+      restored.destroy();
+    }
+  });
+
+  it("saves and copies an unmounted table without constructing a grid or consuming pending scroll", async ({
+    mock,
+  }) => {
+    const Table = require("../../lib/model/table");
+    const TableEditor = require("../../lib/model/table-editor");
+    const columns = Array.from({ length: 16 }, (_, i) => "column " + i);
+    const table = new Table({
+      columns,
+      rows: Array.from({ length: 300 }, () => columns.slice()),
+    });
+    const editor = new TableEditor({ table });
+    const scroll = { left: 32, top: 650, logicalTop: 650 };
+    editor.pendingScrollState = scroll;
+    const root = lumine.workspace.getElement();
+    const style = root.style.cssText;
+    const get = mock.method(lumine.views, "getView");
+    let copy;
+    try {
+      const state = editor.serialize();
+      copy = editor.copy();
+      assert.equal(
+        get.mock.calls.some((call) => call.arguments[0] === editor),
+        false,
+      );
+      assert.deepEqual(state.scrollState, scroll);
+      assert.deepEqual(copy.serialize().scrollState, scroll);
+      root.style.cssText =
+        "position:fixed;left:8px;top:8px;width:810px;height:520px";
+      const view = lumine.views.getView(editor);
+      assert.deepEqual(editor.serialize().scrollState, scroll);
+      const apply = mock.method(view.grid, "setScrollState");
+      lumine.workspace.getActivePane().activateItem(editor);
+      view.restoreCopyScroll();
+      view.restoreCopyScroll();
+      await lumine.views.getNextUpdatePromise();
+      assert.equal(apply.mock.callCount(), 1);
+      assert.equal(editor.serialize().scrollState.top, 650);
+      assert.equal(editor.serialize().scrollState.left, 32);
+      const pane = lumine.workspace.paneForItem(editor);
+      const other = await lumine.workspace.open();
+      assert.equal(view.checkVisibility(), false);
+      assert.equal(editor.serialize().scrollState.top, 650);
+      assert.equal(editor.serialize().scrollState.left, 32);
+      pane.activateItem(editor);
+      await lumine.views.getNextUpdatePromise();
+      assert.equal(view.grid.scrollElement.scrollTop, 650);
+      assert.equal(view.grid.scrollElement.scrollLeft, 32);
+      other.destroy();
+    } finally {
+      copy?.destroy();
+      editor.destroy();
+      root.style.cssText = style;
+    }
+  });
+
   it("restores shared standalone data with independent sort, widths and cursors", async () => {
     const Table = require("../../lib/model/table");
     const TableEditor = require("../../lib/model/table-editor");
