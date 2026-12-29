@@ -674,6 +674,21 @@ describe("delimited text pane item", () => {
     restored.destroy();
   });
 
+  it("fits the opening controls to the form width inside a split pane", async () => {
+    const item = await lumine.workspace.open(filePath);
+    const element = lumine.views.getView(item);
+    const form = element.querySelector("table-editor-form");
+    const grid = form.querySelector(".table-editor-settings-grid");
+    const field = form.querySelector(".table-editor-field:not([hidden])");
+    const columns = (node) =>
+      getComputedStyle(node).gridTemplateColumns.split(" ").length;
+    for (const width of [900, 760, 460, 900]) {
+      form.style.width = `${width}px`;
+      assert.equal(columns(grid), width <= 760 ? 1 : 2);
+      assert.equal(columns(field), width <= 460 ? 1 : 2);
+    }
+  });
+
   it("lays out the opening form without legacy absolute positioning", async () => {
     lumine.config.set("table-editor.showPreview", true);
     const item = await lumine.workspace.open(filePath);
