@@ -45,6 +45,19 @@ describe("Table Editor Go To Cell", () => {
     assert.equal(dialog.miniEditor.isDestroyed(), true);
   });
 
+  it("keeps invalid coordinates editable without placing a cursor outside the table", () => {
+    for (const draft of ["0", "abc", "1:missing", "1:0", "3:1", "1:3"]) {
+      dialog.miniEditor.setText(draft);
+      lumine.commands.dispatch(dialog.miniEditor.element, "core:confirm");
+      assert.equal(dialog.inputDialogHost.isVisible(), true);
+      assert.deepEqual(item.getCursorScreenPosition().toArray(), [0, 0]);
+    }
+    dialog.miniEditor.setText("2");
+    lumine.commands.dispatch(dialog.miniEditor.element, "core:confirm");
+    assert.deepEqual(item.getCursorScreenPosition().toArray(), [1, 0]);
+    assert.equal(dialog.destroyed, true);
+  });
+
   it("keeps an oversized draft editable without reading it or moving the table", (t) => {
     dialog.miniEditor.setText("x".repeat(65537));
     const read = t.mock.method(dialog.miniEditor, "getText", () => {

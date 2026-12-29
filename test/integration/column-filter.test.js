@@ -92,6 +92,54 @@ describe("Table Editor column filters", () => {
     await conditionPromise(() => !filterPanel(view), "filter submission");
   }
 
+  it("reveals screen rows after filtering and sorting and adds cursors on the same record", async () => {
+    const { editor, view } = display(
+      ["Group", "Value", "Other"],
+      Array.from({ length: 240 }, (_, index) => [
+        index < 120 ? "no" : "yes",
+        index,
+        index + 1,
+      ]),
+    );
+    view.style.cssText = "width:640px;height:240px;position:absolute";
+    editor.setColumnFilter(0, ["yes"]);
+    await editor.sortBy(1, -1);
+    await waitForFrames(() => view.grid.viewHeight > 0);
+    const port = view.grid.scrollElement;
+    view.goToCell([2, "Value"]);
+    assert.equal(editor.getCursorScreenPosition().row, 1);
+    assert.equal(editor.getCursorPosition().row, 238);
+    assert.equal(port.scrollTop, 0);
+    view.moveDown();
+    assert.equal(editor.getCursorPosition().row, 237);
+    assert.equal(port.scrollTop, 0);
+    view.addCursorRightToLastSelection();
+    assert.deepEqual(
+      editor.getCursorScreenPositions().map((p) => p.toArray()),
+      [
+        [2, 1],
+        [2, 2],
+      ],
+    );
+    view.addCursorRightToLastSelection();
+    assert.equal(editor.getCursors().length, 2);
+    view.goToCell([120, 2]);
+    assert.equal(editor.getCursorScreenPosition().row, 119);
+    assert.ok(port.scrollTop > 0);
+    assert.equal(view.grid.visibleRange().lastRow, 119);
+    view.addCursorLeftToLastSelection();
+    assert.deepEqual(
+      editor.getCursorScreenPositions().map((p) => p.toArray()),
+      [
+        [119, 1],
+        [119, 0],
+      ],
+    );
+    view.addCursorBelowLastSelection();
+    view.addCursorLeftToLastSelection();
+    assert.equal(editor.getCursors().length, 2);
+  });
+
   it("keeps the filter and value list scrollbars inside a short popover", async () => {
     const rows = Array.from({ length: 40 }, (_, index) => [`item-${index}`]);
     const { editor, view } = display(["ID"], rows);

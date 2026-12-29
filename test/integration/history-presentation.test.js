@@ -122,6 +122,74 @@ describe("Table Editor native history and presentation", () => {
       assert.deepEqual(table.getColumns(), ["name"]);
     });
 
+  it("starts a cell with an AltGr letter or a supplementary character and leaves shortcuts alone", (t) => {
+    const { view, editor } = create();
+    const stroke = t.mock.method(
+      lumine.keymaps,
+      "keystrokeForKeyboardEvent",
+      () => "ctrl-alt-z",
+    );
+    const type = (key, options = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        code: "KeyZ",
+        cancelable: true,
+        ...options,
+      });
+      if (options.altKey)
+        t.mock.method(event, "getModifierState", (name) => name === "AltGraph");
+      view.grid.element.dispatchEvent(event);
+      return event;
+    };
+    const modifiers = { ctrlKey: true, altKey: true };
+    assert.equal(type("z", modifiers).defaultPrevented, false);
+    assert.equal(type("ż", { isComposing: true }).defaultPrevented, false);
+    assert.equal(view.isEditing(), false);
+    stroke.mock.mockImplementation(() => "ż");
+    assert.equal(type("ż", modifiers).defaultPrevented, true);
+    assert.equal(view.editor.getText(), "ż");
+    view.confirmCellEdit();
+    assert.equal(editor.getCursorValue(), "ż");
+    assert.equal(type("𝛂").defaultPrevented, true);
+    assert.equal(view.editor.getText(), "𝛂");
+    view.confirmCellEdit();
+    assert.equal(editor.getCursorValue(), "𝛂");
+    editor.undo();
+    assert.equal(editor.getCursorValue(), "ż");
+  });
+
+  for (const kind of ["cell", "column"]) {
+    it(`keeps an open ${kind} editor aligned when its pane moves without a scroll`, async () => {
+      const { view, editor } = create(
+        Array.from({ length: 60 }, (_, row) => [row]),
+      );
+      view.style.cssText =
+        "position:fixed;left:40px;top:30px;width:420px;height:340px";
+      await waitForFrames(() => view.grid.viewHeight > 180);
+      editor.setCursorAtScreenPosition([2, 0]);
+      if (kind === "column") view.startColumnEdit();
+      else view.startCellEdit();
+      const aligned = () => {
+        const target =
+          kind === "column"
+            ? view.grid.getColumnRect(0)
+            : view.grid.getCellRect(2, 0);
+        const input = view.editorElement.getBoundingClientRect();
+        assert.ok(Math.abs(input.left - target.left) < 1);
+        assert.ok(Math.abs(input.top - target.top) < 1);
+      };
+      aligned();
+      view.style.top = "130px";
+      view.style.left = "195px";
+      aligned();
+      if (kind === "cell") {
+        view.grid.scrollElement.scrollTop = 15;
+        view.grid.scrollElement.dispatchEvent(new Event("scroll"));
+        aligned();
+      }
+    });
+  }
+
   it("does not register file checkout against a cell mini editor", () => {
     const { view } = create();
     view.startCellEdit();
