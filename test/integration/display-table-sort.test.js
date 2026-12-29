@@ -211,7 +211,7 @@ describe("Table Editor display sorting", () => {
         "Unable to sort table rows",
         {
           detail: "worker unavailable",
-          dismissable: true,
+          persistent: true,
         },
       ],
     ]);
@@ -245,7 +245,7 @@ describe("Table Editor display sorting", () => {
         "Unable to sort table rows",
         {
           detail: "Unable to read the table sort worker result",
-          dismissable: true,
+          persistent: true,
         },
       ],
     ]);

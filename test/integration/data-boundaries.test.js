@@ -449,7 +449,7 @@ describe("Table Editor actual data boundaries", () => {
     await lumine.commands.dispatch(view, "core:cut");
     globalThis.assertCalledWith(warning, "Table clipboard operation failed", {
       detail: failure.message,
-      dismissable: true,
+      persistent: true,
     });
     assert.deepEqual(table.getRows(), [["one", "two"]]);
   });
