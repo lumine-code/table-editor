@@ -127,6 +127,60 @@ describe("delimited text pane item", () => {
     assert.equal(form.encodingSelect.value, "windows1252");
   }
 
+  it("takes focus back from a text editor when returning to the CSV preview", async () => {
+    const { item, form } = await openPreview();
+    const view = lumine.views.getView(item);
+    const source = await lumine.workspace.open();
+    const pane = lumine.workspace.paneForItem(item);
+    source.getElement().focus();
+    assert.ok(source.getElement().contains(document.activeElement));
+    pane.activateItem(item);
+    assert.ok(
+      view.contains(document.activeElement),
+      "preview owns keyboard input",
+    );
+    form.headerInput.focus();
+    view.focus();
+    assert.ok(
+      document.activeElement === form.headerInput,
+      "keep an active field",
+    );
+    await new Promise(requestAnimationFrame);
+    assert.ok(document.activeElement === form.headerInput);
+  });
+
+  for (const moveFocus of [false, true]) {
+    it(`opens the grid ${moveFocus ? "without taking focus from a newer input" : "with keyboard focus from the preview"}`, async (t) => {
+      const { item, open } = await openPreview();
+      const view = lumine.views.getView(item);
+      const field = document.createElement("input");
+      window.attachToDOM(field);
+      const entered = Promise.withResolvers();
+      const gate = Promise.withResolvers();
+      const load = item.document.load.bind(item.document);
+      t.mock.method(item.document, "load", async (...args) => {
+        entered.resolve();
+        await gate.promise;
+        return load(...args);
+      });
+      open.focus();
+      assert.ok(document.activeElement === open);
+      const opening = item.openTableEditor(view.collectOptions());
+      await entered.promise;
+      const held = view.contains(document.activeElement);
+      if (moveFocus) field.focus();
+      gate.resolve();
+      await opening;
+      assert.ok(item.editor && view.tableElement);
+      if (moveFocus)
+        assert.ok(document.activeElement === field, "honor the newer target");
+      else {
+        assert.ok(held, "keep focus during the load");
+        assert.ok(view.tableElement.hasFocus(), "focus the new grid");
+      }
+    });
+  }
+
   it("publishes live table dimensions and detected source metadata", async (t) => {
     const item = await openTable();
     const findRow = (id) =>
