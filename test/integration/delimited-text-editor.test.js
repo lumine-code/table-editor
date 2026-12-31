@@ -391,6 +391,63 @@ describe("delimited text pane item", () => {
     assert.equal(lastRow().lastElementChild.textContent, "value-59");
   });
 
+  it("reaches the CSV form and its nested preview independently in a short pane", async () => {
+    const record = Array.from({ length: 10 }, (_, i) => `value-${i}`).join(";");
+    fs.writeFileSync(filePath, (record + "\r\n").repeat(50));
+    const { item, preview, form } = await openPreview();
+    const view = lumine.views.getView(item);
+    view.style.cssText =
+      "position:fixed;inset:10px auto auto 10px;width:360px;height:340px";
+    const outer = view.formContainer;
+    const inner = preview.querySelector(".table-wrapper");
+    await new Promise(requestAnimationFrame);
+    assert.ok(view.clientHeight > 0 && inner.clientHeight > 0);
+    assert.ok(
+      outer.clientHeight > 0 && outer.clientHeight <= view.clientHeight,
+      "form fits the pane",
+    );
+    assert.ok(outer.scrollHeight > outer.clientHeight + 200, "form scrolls");
+    assert.ok(inner.scrollHeight > inner.clientHeight + 100, "preview scrolls");
+    view.focus();
+    assert.ok(document.activeElement === outer, "key commands reach the form");
+    await lumine.commands.dispatch(outer, "core:move-to-bottom");
+    const end = outer.scrollTop;
+    assert.ok(
+      end > 0 && Math.abs(outer.scrollHeight - outer.clientHeight - end) <= 1,
+    );
+    assert.ok(
+      inner.getBoundingClientRect().bottom <=
+        view.getBoundingClientRect().bottom + 1,
+    );
+    assert.equal(inner.scrollTop, 0);
+    inner.focus({ preventScroll: true });
+    await lumine.commands.dispatch(inner, "core:move-to-bottom");
+    assert.ok(
+      inner.scrollTop > 0 &&
+        Math.abs(inner.scrollHeight - inner.clientHeight - inner.scrollTop) <=
+          1,
+    );
+    assert.equal(outer.scrollTop, end);
+    await lumine.commands.dispatch(inner, "core:move-to-top");
+    assert.equal(inner.scrollTop, 0);
+    assert.equal(outer.scrollTop, end);
+    await lumine.commands.dispatch(outer, "core:move-to-top");
+    assert.equal(outer.scrollTop, 0);
+    form.headerInput.focus();
+    view.focus();
+    assert.ok(
+      document.activeElement === form.headerInput,
+      "a focused control keeps the keyboard",
+    );
+    await item.openTableEditor(view.collectOptions());
+    assert.ok(view.tableElement?.hasFocus(), "table takes over from the form");
+    for (const element of [outer, inner])
+      assert.equal(
+        element.hasAttribute("data-lumine-scroll-navigation"),
+        false,
+      );
+  });
+
   it("keeps a wide preview painted, focused and scrolled while changing headers", async () => {
     const row = Array.from(
       { length: 240 },
@@ -443,6 +500,43 @@ describe("delimited text pane item", () => {
     const cell = grid.querySelector('[role="gridcell"]');
     assert.equal(cell.getAttribute("aria-colindex"), "240");
     assert.match(cell.textContent, /value-239$/);
+  });
+
+  it("transfers preview navigation between a native table and a canvas grid", async () => {
+    const { preview } = await openPreview();
+    const records = (count) =>
+      Array.from({ length: 50 }, (_, row) =>
+        Array.from({ length: count }, (_, column) => `Cell ${row}-${column}`),
+      );
+    const narrow = records(40);
+    preview.render(narrow);
+    const first = preview.querySelector(".table-wrapper");
+    first.focus({ preventScroll: true });
+    first.scrollLeft = 160;
+    first.scrollTop = 90;
+    assert.equal(first.scrollLeft, 160);
+    assert.equal(first.scrollTop, 90);
+    preview.render(records(240));
+    const grid = preview.querySelector('[role="grid"]');
+    assert.ok(document.activeElement === grid, "canvas grid takes focus");
+    assert.equal(first.hasAttribute("data-lumine-scroll-navigation"), false);
+    assert.equal(grid.hasAttribute("data-lumine-scroll-navigation"), false);
+    const scroll = grid.querySelector(".canvas-grid-scroll");
+    assert.equal(scroll.scrollLeft, 160);
+    assert.equal(scroll.scrollTop, 90);
+    preview.render(narrow);
+    const second = preview.querySelector(".table-wrapper");
+    assert.ok(
+      document.activeElement === second,
+      "native table takes focus back",
+    );
+    assert.equal(second.scrollLeft, 160);
+    assert.equal(second.scrollTop, 90);
+    await lumine.commands.dispatch(second, "core:move-to-top");
+    assert.equal(second.scrollTop, 0);
+    assert.equal(second.scrollLeft, 160);
+    preview.clear();
+    assert.equal(second.hasAttribute("data-lumine-scroll-navigation"), false);
   });
 
   it("rebinds the wide preview in a detached window without losing the visible cells", async () => {

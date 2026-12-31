@@ -229,7 +229,9 @@ table-editor-delimited-text {
   overflow: hidden;
 }
 
-table-editor-delimited-text .settings-view {
+table-editor-delimited-text .table-editor-form-scroll {
+  height: 100%;
+  min-width: 0;
   padding: 0;
   overflow: auto;
 }
@@ -353,7 +355,7 @@ table-editor-delimited-text .table-editor-toggle-row .table-editor-checkbox {
 }
 
 table-editor-delimited-text
-  .settings-view
+  .table-editor-form-scroll
   .table-editor-form-panel
   label.table-editor-checkbox
   > input.input-checkbox {
